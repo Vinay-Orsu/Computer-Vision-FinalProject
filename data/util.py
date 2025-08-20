@@ -52,7 +52,6 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
 
 
 def resolve_image_path(images_dir: Path, image_id: str) -> Path:
-    # README indicates .png filenames. Keep it strict to avoid ambiguity.
     img_path = images_dir / f"{image_id}.png"
     if not img_path.exists():
         # Provide a clearer error so users can fix pathing issues quickly.

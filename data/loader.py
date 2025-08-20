@@ -74,7 +74,6 @@ def load_sample_by_image_id(
 
 
 if __name__ == "__main__":
-    # Example: print as JSON if Sample is a dataclass
     res = load_random_sample("/home/moritz/UTN_classes/ComputerVision/ComputerVisionProject/data/cv_dataset")
     try:
         print(json.dumps(res.as_dict(), ensure_ascii=False, indent=2))
