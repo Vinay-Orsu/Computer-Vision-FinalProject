@@ -1,4 +1,4 @@
-"""Generate synthetic CAPTCHAS (train/test JPG; train/val labels.json)."""
+"""Generate synthetic CAPTCHAS."""
 
 from __future__ import annotations
 import json
@@ -189,7 +189,7 @@ def gen_dataset():
     with open(root / "train" / "labels.json", "w", encoding="utf-8") as f:
         json.dump(train_labels, f, indent=4)
 
-    # TEST (no labels.json requested)
+    # TEST
     for i in range(1, NUM_TEST + 1):
         text = rand_text()
         H, W = compute_canvas_size(len(text))

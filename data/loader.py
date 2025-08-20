@@ -74,7 +74,7 @@ def load_sample_by_image_id(
 
 
 if __name__ == "__main__":
-    res = load_random_sample("/home/moritz/UTN_classes/ComputerVision/ComputerVisionProject/data/cv_dataset")
+    res = load_random_sample("/home/moritz/UTN_classes/ComputerVision/ComputerVisionProject/data/synth_dataset", "part1")
     try:
         print(json.dumps(res.as_dict(), ensure_ascii=False, indent=2))
     except TypeError:
