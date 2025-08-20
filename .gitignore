@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pkl
+*.so
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# IDE/editor files
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+wandb/
+mlruns/
+
+# PyTorch/ML artifacts
+checkpoints/
+*.pt
+*.pth
+*.onnx
+
+# Data
+*.h5
+*.npz
+*.csv
+*.tsv
+*.parquet
+
+# Jupyter
+.ipynb_checkpoints/
+*.nbconvert.ipynb
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Others
+*.tmp
