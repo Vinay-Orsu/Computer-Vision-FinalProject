@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 
 DATASET_ROOT = Path("./data/synth_dataset")
-PART = "combined_probabilistic"
+PART = "part4"
 
 NUM_TRAIN = 5
 NUM_TEST = 5
