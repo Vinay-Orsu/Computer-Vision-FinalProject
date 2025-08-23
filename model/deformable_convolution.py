@@ -6,6 +6,7 @@ from torchvision.ops import DeformConv2d
 class ResidualDeformableConvolutionModule(nn.Module):
     """
     Deformable 2D convolution (no mask) with a residual connection and implemented with torchvision.ops.DeformConv2d.
+    The GELU activation function is applied to the output tensor.
 
     Serves as a drop-in replacement for a standard 3x3 Conv2d:
     - Learns sampling offsets via an internal 3x3 conv.
@@ -21,7 +22,6 @@ class ResidualDeformableConvolutionModule(nn.Module):
         dilation: Convolution dilation (default 1).
         groups: Convolution groups (default 1).
         deformable_groups: Number of deformable groups (default 1).
-        bias: If True, adds a learnable bias to the output (default True).
     """
     def __init__(
         self,
@@ -33,7 +33,6 @@ class ResidualDeformableConvolutionModule(nn.Module):
         dilation: int = 1,
         groups: int = 1,
         deformable_groups: int = 1,
-        bias: bool = True,
     ):
         super().__init__()
         if isinstance(kernel_size, (tuple, list)):
@@ -53,7 +52,8 @@ class ResidualDeformableConvolutionModule(nn.Module):
             padding=padding,
             dilation=dilation,
             groups=groups,
-            bias=bias,
+            # No bias as we use BatchNorm.
+            bias=False,
         )
 
         # Offsets: 2 * k * k per deformable group
@@ -66,8 +66,9 @@ class ResidualDeformableConvolutionModule(nn.Module):
             stride=stride,
             padding=padding,
             dilation=dilation,
-            groups=1,
-            bias=True,
+            groups=groups,
+            # No bias as we use BatchNorm.
+            bias=False,
         )
 
         # Initialize offsets to zero so it starts as a regular conv behavior
@@ -79,9 +80,12 @@ class ResidualDeformableConvolutionModule(nn.Module):
 
         # Residual path (downsample if shape/stride mismatch)
         self.residual_path = nn.Sequential(
+                # No bias as we use BatchNorm.
                 nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=stride, bias=False),
                 nn.BatchNorm2d(out_channels),
             ) if stride != 1 or in_channels != out_channels else None
+
+        self.activation = nn.GELU()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # Predict offsets and apply deformable convolution
@@ -89,8 +93,6 @@ class ResidualDeformableConvolutionModule(nn.Module):
         out = self.conv(x, offset)
         out = self.bn(out)
 
-        identity = x
-        if self.residual_path is not None:
-            identity = self.residual_path(x)
+        identity = x  if self.residual_path is None else self.residual_path(x)
 
-        return out + identity
+        return self.activation(out + identity)
