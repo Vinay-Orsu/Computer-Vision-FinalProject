@@ -72,6 +72,9 @@ Contains project proposal PDFs from team members.
 
 4. python eval.py -checkpoint checkpoints/model.ckpt
 
+## Results
+(Will be added once training is complete, like accuracy, loss plots, and example predictions)
+
 ## References
 
 - RLion Optimizer: [`model/rlion_optimizer.py`](model/rlion_optimizer.py)
@@ -81,4 +84,4 @@ Contains project proposal PDFs from team members.
 
 ------END OF DETAILS --------
 
-For more details, see the docstrings in each file or reach out to the authors listed in the proposals.
+For more details, see the docstrings in each file or contact the authors listed in the proposals.
