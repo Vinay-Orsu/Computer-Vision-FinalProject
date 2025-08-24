@@ -7,11 +7,7 @@ from model.triplet_attention import TripletAttention
 
 class Backbone(torch.nn.Module):
     """
-    Four-stage backbone, keeping the same downsampling ratio:
-      1) [3x3, s=1] x2 + [3x3, s=2] -> 64 + TDA
-      2) [3x3, s=1] x2 + [3x3, s=2] -> 128 + TDA
-      3) DeformConv(3x3, s=2, 256) + TDA
-      4) DeformConv(3x3, s=1, 512) + TDA
+    Four-stage backbone for downsampling and feature extraction.
 
     Output feature map: (B, 512, ceil(H/8), ceil(W/8))
     """
