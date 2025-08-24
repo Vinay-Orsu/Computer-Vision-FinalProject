@@ -7,21 +7,34 @@ from model.triplet_attention import TripletAttention
 
 class Backbone(torch.nn.Module):
     """
-    Four-stage backbone per proposal:
-      1) Conv(7x7, s=2, 64) + TDA
-      2) Conv(7x7, s=2, 128) + TDA
-      3) DeformConv(3x3, s=2, 256) + TDA
-      4) DeformConv(3x3, s=1, 512) + TDA
+    Four-stage backbone, keeping the same downsampling ratio:
+      1) [3x3, s=1] x2 + [3x3, s=2] -> 64  + TDA
+      2) [3x3, s=1] x2 + [3x3, s=2] -> 128 + TDA
+      3) DeformConv(3x3, s=2, 256)  + TDA
+      4) DeformConv(3x3, s=1, 512)  + TDA
+
     Output feature map: (B, 512, ceil(H/8), ceil(W/8))
     """
     def __init__(self, in_ch=3):
         super().__init__()
-        self.stage1 = ResidualConv(in_ch, 64, kernel_size=7, stride=2)
+
+        # Stage 1: replace 7x7, s=2 with three 3x3 layers, last one downsamples
+        self.stage1 = torch.nn.Sequential(
+            ResidualConv(in_ch, 64, kernel_size=3, stride=1, padding=1),
+            ResidualConv(64, 64, kernel_size=3, stride=1, padding=1),
+            ResidualConv(64, 64, kernel_size=3, stride=2, padding=1),
+        )
         self.tda1 = TripletAttention()
 
-        self.stage2 = ResidualConv(64, 128, kernel_size=7, stride=2)
+        # Stage 2: replace 7x7, s=2 with three 3x3 layers, last one downsamples
+        self.stage2 = torch.nn.Sequential(
+            ResidualConv(64, 128, kernel_size=3, stride=1, padding=1),
+            ResidualConv(128, 128, kernel_size=3, stride=1, padding=1),
+            ResidualConv(128, 128, kernel_size=3, stride=2, padding=1),
+        )
         self.tda2 = TripletAttention()
 
+        # Stages 3 and 4 unchanged
         self.stage3 = ResidualDeformableConvolutionModule(128, 256, kernel_size=3, stride=2, padding=1)
         self.tda3 = TripletAttention()
 
