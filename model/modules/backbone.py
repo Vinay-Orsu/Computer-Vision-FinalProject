@@ -1,0 +1,40 @@
+import torch
+
+from model.modules.residual_convolution import ResidualConv
+from model.modules.residual_deformable_convolution import ResidualDeformableConvolutionModule
+from model.triplet_attention import TripletAttention
+
+
+class Backbone(torch.nn.Module):
+    """
+    Four-stage backbone per proposal:
+      1) Conv(7x7, s=2, 64) + TDA
+      2) Conv(7x7, s=2, 128) + TDA
+      3) DeformConv(3x3, s=2, 256) + TDA
+      4) DeformConv(3x3, s=1, 512) + TDA
+    Output feature map: (B, 512, ceil(H/8), ceil(W/8))
+    """
+    def __init__(self, in_ch=3):
+        super().__init__()
+        self.stage1 = ResidualConv(in_ch, 64, kernel_size=7, stride=2)
+        self.tda1 = TripletAttention()
+
+        self.stage2 = ResidualConv(64, 128, kernel_size=7, stride=2)
+        self.tda2 = TripletAttention()
+
+        self.stage3 = ResidualDeformableConvolutionModule(128, 256, kernel_size=3, stride=2, padding=1)
+        self.tda3 = TripletAttention()
+
+        self.stage4 = ResidualDeformableConvolutionModule(256, 512, kernel_size=3, stride=1, padding=1)
+        self.tda4 = TripletAttention()
+
+    def forward(self, x):
+        x = self.stage1(x)
+        x = self.tda1(x)
+        x = self.stage2(x)
+        x = self.tda2(x)
+        x = self.stage3(x)
+        x = self.tda3(x)
+        x = self.stage4(x)
+        x = self.tda4(x)
+        return x
