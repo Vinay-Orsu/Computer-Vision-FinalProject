@@ -8,6 +8,12 @@ class SinusoidalPositionalEncoding(torch.nn.Module):
     Adds pe to input.
     """
     def __init__(self, d_model: int, max_len: int = 10000):
+        """
+        Initialize the SinusoidalPositionalEncoding module.
+        Args:
+            d_model (int): Dimension of the model (must be even).
+            max_len (int): Maximum length of the input sequences. Default is 10000.
+        """
         super().__init__()
         pe = torch.zeros(max_len, d_model)
         position = torch.arange(0, max_len, dtype=torch.float32).unsqueeze(1)

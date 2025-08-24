@@ -99,6 +99,7 @@ def draw_line_distractors(img_rgba, n_lines, width_range, alpha_range):
 
 
 def draw_circular_distractors(img_rgba, count, radius_range):
+    """Draw random circles on the image as distractors. Circles can be filled or outlined."""
     img_w, img_h = img_rgba.size
     overlay = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
     d = ImageDraw.Draw(overlay)
@@ -121,6 +122,7 @@ def draw_circular_distractors(img_rgba, count, radius_range):
 
 
 def draw_symbol_distractors(img_rgba, canvas_h, count, font_pool):
+    """Draw random symbol distractors on the image.""" 
     img_w, img_h = img_rgba.size
     for _ in range(count):
         ch = random.choice(DISTRACTOR_CHARS)
@@ -139,6 +141,7 @@ def draw_symbol_distractors(img_rgba, canvas_h, count, font_pool):
 
 
 def add_image_noise(np_img, gauss_std=None, sp_prob=0.0):
+    """Add Gaussian and/or salt & pepper noise to a numpy image array."""
     out = np_img.astype(np.float32)
     if gauss_std and gauss_std > 0:
         out += np.random.normal(0.0, gauss_std, size=out.shape).astype(
@@ -153,6 +156,7 @@ def add_image_noise(np_img, gauss_std=None, sp_prob=0.0):
 
 # Composer
 def compose_probabilistic(text_str, height, width):
+    """Compose a captcha image with given text and probabilistic augmentations."""
     use_large_rot = random.random() < P_LARGE_ROT
     use_lines = random.random() < P_LINES
     use_noise = random.random() < P_NOISE
