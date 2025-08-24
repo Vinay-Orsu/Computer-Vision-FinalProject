@@ -65,6 +65,7 @@ class ResidualModule(nn.Module, ABC):
         return self.residual_path(x)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Forward pass with residual addition and activation."""
         out = self.forward_main(x)
         identity = self.project_identity(x)
         return self.activation(out + identity)

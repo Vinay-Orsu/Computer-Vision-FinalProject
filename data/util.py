@@ -33,14 +33,17 @@ class Sample:
 
 
 def labels_path(dataset_root: Path, part: str, split: str) -> Path:
+    """Path to labels.json for given dataset part and split."""
     return dataset_root / part / split / "labels.json"
 
 
 def images_dir(dataset_root: Path, part: str, split: str) -> Path:
+    """Path to images/ directory for given dataset part and split."""
     return dataset_root / part / split / "images"
 
 
 def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
+    """Load and validate labels.json file."""
     if not labels_file.exists():
         raise FileNotFoundError(f"labels.json not found at: {labels_file}")
     try:
@@ -59,6 +62,7 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
 
 
 def resolve_image_path(images_dir_path: Path, image_id: str) -> Path:
+    """Resolve image path for given image_id, ensuring it exists."""
     img_path = images_dir_path / f"{image_id}.png"
     if not img_path.exists():
         # Provide a clearer error so users can fix pathing issues quickly.
@@ -69,6 +73,7 @@ def resolve_image_path(images_dir_path: Path, image_id: str) -> Path:
 
 
 def set_seed(seed: int | None):
+    """Set random seed for reproducibility."""
     if seed is None:
         return
     random.seed(seed)
@@ -76,6 +81,7 @@ def set_seed(seed: int | None):
 
 
 def rand_bg_color():
+    """Random background color."""
     return tuple(random.randint(0, 255) for _ in range(3))
 
 
@@ -109,6 +115,7 @@ def shear_points(points, kx):
 
 
 def try_font(size, pool):
+    """Try to load a font from the pool, falling back to default."""
     # Try a random font first, then fall back across the pool, then default
     candidates = [random.choice(pool)] + pool
     for fn in candidates:
@@ -120,6 +127,7 @@ def try_font(size, pool):
 
 
 def render_glyph(ch, canvas_h, *, rot_deg, shear_max, font_pool, alpha=255):
+    """Render a single glyph with random rotation and shear."""
     size = random.randint(int(0.5 * canvas_h), int(0.8 * canvas_h))
     font = try_font(size, font_pool)
 

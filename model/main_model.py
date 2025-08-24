@@ -88,6 +88,9 @@ class MainModel(pl.LightningModule):
         return rng >= input_lengths.unsqueeze(1)  # (B, T)
 
     def _logits_and_lengths(self, x: torch.Tensor, input_lengths: torch.Tensor | None = None):
+        """
+        Compute logits and per-sample input lengths from images.
+        If input_lengths is None, assumes all samples have same length from feature map."""
         feats = self.backbone(x)  # (B, 512, H', W')
         B, C, Hp, Wp = feats.shape
 
@@ -110,6 +113,10 @@ class MainModel(pl.LightningModule):
 
     @override
     def training_step(self, batch, batch_idx):
+        """ 
+        Training step with CTC loss.
+        Supports flexible batch formats.
+        """
         # Unpack batch flexibly
         if len(batch) == 3:
             x, targets, target_lengths = batch
@@ -134,6 +141,9 @@ class MainModel(pl.LightningModule):
 
     @override
     def validation_step(self, batch, batch_idx):
+        """
+        Validation step with CTC loss.
+        Supports flexible batch formats."""
         if len(batch) == 3:
             x, targets, target_lengths = batch
             input_widths = None
@@ -153,6 +163,9 @@ class MainModel(pl.LightningModule):
 
     @torch.no_grad()
     def greedy_decode(self, x: torch.Tensor) -> list[str]:
+        """
+        Greedy decoding of logits to strings.
+        Returns a list of decoded strings for the batch."""
         # logits: (B, T, C)
         logits, _ = self._logits_and_lengths(x)
         preds = logits.argmax(dim=-1)  # (B, T)
@@ -168,12 +181,19 @@ class MainModel(pl.LightningModule):
         return results
 
     def _idx_to_char(self, idx: int) -> str:
+        """
+        Convert index to character using the vocabulary.
+        Returns empty string for blank or invalid indices.
+        """
         # Vocabulary: digits 0-9 + uppercase A-Z (36 symbols) as per propos
         # blank "" or invalid falls back to empty
         return "" if idx < 0 or idx >= self.vocab_size else self.vocabulary[idx]
 
     @override
     def configure_optimizers(self):
+        """
+        Configure the RLion optimizer with a learning rate scheduler.
+        Uses linear warmup followed by cosine annealing."""
         optimizer = RLion(
             self.parameters(),
             lr=self.lr,

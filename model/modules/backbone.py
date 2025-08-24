@@ -16,6 +16,11 @@ class Backbone(torch.nn.Module):
     Output feature map: (B, 512, ceil(H/8), ceil(W/8))
     """
     def __init__(self, in_ch=3):
+        """
+        Initialize the Backbone module.
+        Args:
+            in_ch (int): Number of input channels. Default is 3 for RGB images.
+        """
         super().__init__()
 
         # Stage 1: replace 7x7, s=2 with three 3x3 layers, last one downsamples
@@ -42,6 +47,13 @@ class Backbone(torch.nn.Module):
         self.tda4 = TripletAttention()
 
     def forward(self, x):
+        """
+        Forward pass of the Backbone.
+        Args:
+            x (torch.Tensor): Input tensor of shape (B, in_ch, H, W).
+        Returns:
+            torch.Tensor: Output tensor of shape (B, 512, ceil(H/8), ceil(W/8)).
+        """
         x = self.stage1(x)
         x = self.tda1(x)
         x = self.stage2(x)

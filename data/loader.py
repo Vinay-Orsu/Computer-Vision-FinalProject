@@ -41,7 +41,6 @@ def load_random_sample(
         image_path=image_path,
     )
 
-
 def load_sample_by_image_id(
     dataset_root: Union[str, Path],
     image_id: str,
