@@ -150,30 +150,18 @@ class MainModel(pl.LightningModule):
 
     @torch.no_grad()
     def greedy_decode(self, x: torch.Tensor) -> list[str]:
-        """
-        Greedy CTC decode:
-          - argmax over classes
-          - collapse repeats
-          - remove blanks
-        Returns list of strings with length B.
-        """
-        logits = self(x)  # (B, T, C)
+        # logits: (B, T, C)
+        logits = self(x)
         preds = logits.argmax(dim=-1)  # (B, T)
-        B, T = preds.shape
-        results: list[str] = []
-        for b in range(B):
-            prev = -1
-            chars = []
-            for t in range(T):
-                p = int(preds[b, t].item())
-                if p == self.blank_index:
-                    prev = -1
-                    continue
-                if p == prev:
-                    continue
-                chars.append(self._idx_to_char(p))
-                prev = p
-            results.append("".join(chars))
+        results = []
+
+        for row in preds:  # row: (T,)
+            # Collapse repeats on the raw path, then remove blanks
+            collapsed = torch.unique_consecutive(row)
+            keep = collapsed != self.blank_index
+            tokens = collapsed[keep].tolist()
+            results.append("".join(self._idx_to_char(t) for t in tokens))
+
         return results
 
     def _idx_to_char(self, idx: int) -> str:
