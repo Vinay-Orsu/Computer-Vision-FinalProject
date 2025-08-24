@@ -24,7 +24,7 @@ class EncoderHead(torch.nn.Module):
         )
         self.encoder = torch.nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
         self.posenc = SinusoidalPositionalEncoding(d_model)
-        self.classifier = torch.nn.Linear(d_model, vocab_size + 1)  # +1 for blank
+        self.classifier = torch.nn.Linear(d_model, vocab_size)
 
     def forward(self, feats: torch.Tensor, key_padding_mask: torch.Tensor | None = None):
         # feats: (B, C, H', W') -> height collapse

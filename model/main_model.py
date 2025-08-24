@@ -28,8 +28,8 @@ class MainModel(pl.LightningModule):
         self,
         lr: float = 5e-5,
         vocabulary: list[str] = None,
-        warmup_steps: int = 5000,
-        total_steps: int = 100_000,
+        total_epochs: int = 500,       # new
+        warmup_epochs: int = 5,        # new (pick what you like)
         weight_decay: float = 0.025,
         alpha: float = 50.0,
         betas: tuple[float, float] = (0.9, 0.999),
@@ -37,7 +37,7 @@ class MainModel(pl.LightningModule):
     ):
         super().__init__()
         if vocabulary is None:
-            raise ValueError("Vocabulary must be provided.")
+            vocabulary = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
         self.save_hyperparameters(ignore=[])  # saves constructor args
 
@@ -53,7 +53,8 @@ class MainModel(pl.LightningModule):
         # Transformer encoder head (d_model = 512 from backbone channels)
         self.head = EncoderHead(
             d_model=512,
-            vocab_size=vocab_size,
+            # +1 for blanks
+            vocab_size=vocab_size + 1,
             num_layers=2,
             nhead=4,
             d_ff=1024,
@@ -63,8 +64,8 @@ class MainModel(pl.LightningModule):
 
         # Training hyperparameters and optimizer config
         self.lr = lr
-        self.warmup_steps = warmup_steps
-        self.total_steps = total_steps
+        self.total_epochs = total_epochs
+        self.warmup_epochs = warmup_epochs
         self.weight_decay = weight_decay
         self.alpha = alpha
         self.betas = betas
@@ -103,6 +104,8 @@ class MainModel(pl.LightningModule):
             key_padding_mask = None
 
         logits = self.head(feats, key_padding_mask=key_padding_mask)  # (B, W', |V|+1)
+        if logits.shape[-1] != self.vocab_size + 1:
+            raise ValueError(f"Head must output |V|+1 classes. Got {logits.shape[-1]}, expected {self.vocab_size + 1}.")
         return logits, feat_lengths
 
     @override
@@ -151,7 +154,7 @@ class MainModel(pl.LightningModule):
     @torch.no_grad()
     def greedy_decode(self, x: torch.Tensor) -> list[str]:
         # logits: (B, T, C)
-        logits = self(x)
+        logits, _ = self._logits_and_lengths(x)
         preds = logits.argmax(dim=-1)  # (B, T)
         results = []
 
@@ -167,7 +170,7 @@ class MainModel(pl.LightningModule):
     def _idx_to_char(self, idx: int) -> str:
         # Vocabulary: digits 0-9 + uppercase A-Z (36 symbols) as per propos
         # blank "" or invalid falls back to empty
-        return "" if idx < 0 or idx >= self.vocab_size else self.vocab[idx]
+        return "" if idx < 0 or idx >= self.vocab_size else self.vocabulary[idx]
 
     @override
     def configure_optimizers(self):
@@ -180,9 +183,9 @@ class MainModel(pl.LightningModule):
             bias_correction=True,
         )
 
-        warmup = LinearLR(optimizer, start_factor=1e-3, total_iters=self.warmup_steps)  # linear warmup to base lr
-        cosine = CosineAnnealingLR(optimizer, T_max=self.total_steps - self.warmup_steps, eta_min=self.lr * 0.1)  # cosine to 0.1*lr
-        scheduler = SequentialLR(optimizer, schedulers=[warmup, cosine], milestones=[self.warmup_steps])
+        warmup = LinearLR(optimizer, start_factor=1e-3, total_iters=self.warmup_epochs)
+        cosine = CosineAnnealingLR(optimizer, T_max=self.total_epochs - self.warmup_epochs, eta_min=self.lr * 0.1)
+        scheduler = SequentialLR(optimizer, schedulers=[warmup, cosine], milestones=[self.warmup_epochs])
 
         return {
             "optimizer": optimizer,
