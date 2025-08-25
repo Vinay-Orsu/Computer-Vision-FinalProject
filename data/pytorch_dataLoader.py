@@ -17,9 +17,9 @@ class CAPTCHADataset(Dataset):
         self.char_to_idx = {char: idx for idx, char in enumerate(vocabulary)}
         self.idx_to_char = {idx: char for idx, char in enumerate(vocabulary)}
         
-        # Image transforms - resize to match your model input requirements
+        # Image transforms - resize to match model input requirements
         self.transform = transforms.Compose([
-            transforms.Resize((40, 160)),  # H//4, W//4 for your 8x downsampling backbone
+            transforms.Resize((40, 160)),  # H//4, W//4 for 8x downsampling backbone
             transforms.ToTensor(),
             transforms.Normalize(mean=[0.485, 0.456, 0.406], 
                                std=[0.229, 0.224, 0.225])
@@ -31,7 +31,7 @@ class CAPTCHADataset(Dataset):
 
 
 class ProvidedCAPTCHADataset(CAPTCHADataset):
-    """Dataset for loading existing CAPTCHA data from your generator output"""
+    """Dataset for loading existing CAPTCHA data from generator output"""
     
     def __init__(self, 
                  dataset_root: str,
@@ -168,7 +168,7 @@ def create_dataloaders(
     Create DataLoaders for existing synthetic and provided data
     
     Args:
-        dataset_root: Path to your data directory
+        dataset_root: Path to data directory
         part: Which part (part1, part2, part3, part4)
         batch_size: Batch size for training
         num_workers: Number of worker processes
