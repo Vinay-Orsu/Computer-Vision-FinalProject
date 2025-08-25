@@ -17,9 +17,7 @@ class CAPTCHADataset(Dataset):
         self.char_to_idx = {char: idx for idx, char in enumerate(vocabulary)}
         self.idx_to_char = {idx: char for idx, char in enumerate(vocabulary)}
         
-        # Image transforms - resize to match model input requirements
         self.transform = transforms.Compose([
-            transforms.Resize((40, 160)),  # H//4, W//4 for 8x downsampling backbone
             transforms.ToTensor(),
             transforms.Normalize(mean=[0.485, 0.456, 0.406], 
                                std=[0.229, 0.224, 0.225])
