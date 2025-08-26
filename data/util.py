@@ -1,5 +1,6 @@
-from __future__ import annotations
+"""Utils for synthetic dataset generation."""
 
+from __future__ import annotations
 import json
 from dataclasses import dataclass
 import math

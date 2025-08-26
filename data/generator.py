@@ -1,3 +1,5 @@
+"""Generate a set of synthetic training images."""
+
 from __future__ import annotations
 import json
 import random
