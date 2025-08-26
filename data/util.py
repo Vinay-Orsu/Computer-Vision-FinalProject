@@ -5,15 +5,17 @@ import json
 from dataclasses import dataclass
 import math
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 import random
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 
+# Data containers
 @dataclass(frozen=True)
 class Sample:
     """Container for a single labeled sample + resolved image path."""
+
     height: int
     width: int
     image_id: str
@@ -73,6 +75,7 @@ def resolve_image_path(images_dir_path: Path, image_id: str) -> Path:
     return img_path.resolve()
 
 
+# Randomness / backgrounds / text
 def set_seed(seed: int | None):
     """Set random seed for reproducibility."""
     if seed is None:
@@ -92,26 +95,27 @@ def solid_bg(w, h):
 
 
 def rand_text():
-    """ Generate a random text string for CAPTCHA."""
+    """Generate a random text string for CAPTCHA."""
     alphabet = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     l_min, l_max = 3, 8
-    L = random.randint(l_min, l_max)
-    return "".join(random.choice(alphabet) for _ in range(L))
+    length = random.randint(l_min, l_max)
+    return "".join(random.choice(alphabet) for _ in range(length))
 
 
+# Geometry / font helpers
 def rect_corners(w, h):
-    """ Get corners of a rectangle of width w and height h. """
+    """Get corners of a rectangle of width w and height h."""
     return np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
 
 
 def rotate_points(points, angle, center):
     """Rotate a set of points around a center point."""
     th = math.radians(angle)
-    R = np.array(
+    rot_matrix = np.array(
         [[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]],
         dtype=np.float32,
     )
-    return (points - center) @ R.T + center
+    return (points - center) @ rot_matrix.T + center
 
 
 def shear_points(points, kx):
@@ -189,3 +193,232 @@ def render_glyph(ch, canvas_h, *, rot_deg, shear_max, font_pool, alpha=255):
     )
 
     return glyph, oriented_poly
+
+
+# Label geometry helper
+def annotation_from_poly(
+    poly: List[Tuple[float, float]], x: int, y: int, category_id: int
+) -> Dict:
+    """Compute xyxy, center box, and oriented polygon in absolute coords."""
+    poly_abs = [(px + x, py + y) for px, py in poly]
+    xs, ys = zip(*poly_abs)
+    xmin, ymin, xmax, ymax = min(xs), min(ys), max(xs), max(ys)
+    w_box, h_box = (xmax - xmin), (ymax - ymin)
+    xc, yc = (xmin + 0.5 * w_box), (ymin + 0.5 * h_box)
+    return {
+        "bbox_xyxy": [float(xmin), float(ymin), float(xmax), float(ymax)],
+        "bbox_center": [float(xc), float(yc), float(w_box), float(h_box)],
+        "oriented_bbox": [float(v) for p in poly_abs for v in p],
+        "category_id": category_id,
+    }
+
+
+# Transformation Pipeline
+@dataclass
+class Transform:
+    """Base Strategy: override __call__ in subclasses."""
+
+    p: float = 1.0  # Application probability
+
+    def __call__(self, img: Image.Image) -> Image.Image:
+        return img
+
+
+class Compose:
+    """Compose multiple Transform strategies in order."""
+
+    def __init__(self, transforms: List[Transform]):
+        self.transforms = transforms
+
+    def __call__(self, img: Image.Image) -> Image.Image:
+        for t in self.transforms:
+            if random.random() < getattr(t, "p", 1.0):
+                img = t(img)
+        return img
+
+
+# Glyph-layer distractor strategies
+class LineDistractors(Transform):
+    """Draw random lines on the image as distractors."""
+
+    def __init__(
+        self,
+        count_range: Tuple[int, int],
+        width_range: Tuple[int, int],
+        alpha_range: Tuple[int, int],
+        p: float = 1.0,
+    ):
+        super().__init__(p)
+        self.count_range = count_range
+        self.width_range = width_range
+        self.alpha_range = alpha_range
+
+    def __call__(self, img_rgba: Image.Image) -> Image.Image:
+        img_w, img_h = img_rgba.size
+        overlay = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(overlay)
+        for _ in range(random.randint(*self.count_range)):
+            x0 = random.randint(-img_w // 4, img_w + img_w // 4)
+            y0 = random.randint(0, img_h)
+            x1 = random.randint(-img_w // 4, img_w + img_w // 4)
+            y1 = random.randint(0, img_h)
+            w = random.randint(*self.width_range)
+            col = (
+                random.randint(0, 255),
+                random.randint(0, 255),
+                random.randint(0, 255),
+                random.randint(*self.alpha_range),
+            )
+            d.line([(x0, y0), (x1, y1)], fill=col, width=w)
+        img_rgba.alpha_composite(overlay)
+        return img_rgba
+
+
+class CircleDistractors(Transform):
+    """Draw random circles on the image as distractors."""
+
+    def __init__(
+        self,
+        count_range: Tuple[int, int],
+        radius_range: Tuple[int, int],
+        p: float = 1.0,
+    ):
+        super().__init__(p)
+        self.count_range = count_range
+        self.radius_range = radius_range
+
+    def __call__(self, img_rgba: Image.Image) -> Image.Image:
+        img_w, img_h = img_rgba.size
+        overlay = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(overlay)
+        for _ in range(random.randint(*self.count_range)):
+            r = random.randint(*self.radius_range)
+            x, y = random.randint(-r, img_w + r), random.randint(-r, img_h + r)
+            bbox = [x - r, y - r, x + r, y + r]
+            col = (
+                random.randint(0, 255),
+                random.randint(0, 255),
+                random.randint(0, 255),
+                random.randint(80, 160),
+            )
+            if random.random() < 0.5:
+                d.ellipse(bbox, outline=col, width=random.randint(1, 3))
+            else:
+                d.ellipse(bbox, fill=col)
+        img_rgba.alpha_composite(overlay)
+        return img_rgba
+
+
+class SymbolDistractors(Transform):
+    """Draw random symbol distractors on the image."""
+
+    def __init__(
+        self,
+        count_range: Tuple[int, int],
+        font_pool: List[str],
+        chars: List[str],
+        rot_deg: float,
+        shear_max: float,
+        alpha_range: Tuple[int, int] = (160, 255),
+        p: float = 1.0,
+    ):
+        super().__init__(p)
+        self.count_range = count_range
+        self.font_pool = font_pool
+        self.chars = chars
+
+        self.rot_deg = rot_deg
+        self.shear_max = shear_max
+        self.alpha_range = alpha_range
+
+    def __call__(self, img_rgba: Image.Image) -> Image.Image:
+        img_w, img_h = img_rgba.size
+        for _ in range(random.randint(*self.count_range)):
+            ch = random.choice(self.chars)
+            glyph, _ = render_glyph(
+                ch,
+                img_h,
+                rot_deg=self.rot_deg,
+                shear_max=self.shear_max,
+                font_pool=self.font_pool,
+                alpha=random.randint(*self.alpha_range),
+            )
+            gw, gh = glyph.size
+            x = random.randint(-gw // 2, img_w - 1)
+            y = random.randint(-gh // 2, img_h - 1)
+            img_rgba.alpha_composite(glyph, (x, y))
+        return img_rgba
+
+
+#  RGB degradation strategies
+def _add_image_noise(np_img, gauss_std=None, sp_prob=0.0):
+    """Add Gaussian and/or salt & pepper noise to a numpy image array."""
+    out = np_img.astype(np.float32)
+    if gauss_std and gauss_std > 0:
+        out += np.random.normal(0.0, gauss_std, size=out.shape).astype(
+            np.float32
+        )
+    if sp_prob and sp_prob > 0:
+        mask = np.random.rand(*out.shape[:2])
+        out[mask < (sp_prob / 2)] = 0
+        out[(mask >= (sp_prob / 2)) & (mask < sp_prob)] = 255
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+class Noise(Transform):
+    """Additive Gaussian + optional salt & pepper noise."""
+
+    def __init__(
+        self,
+        std_range: Tuple[float, float],
+        sp_prob: float = 0.0,
+        p: float = 1.0,
+    ):
+        super().__init__(p)
+        self.std_range = std_range
+        self.sp_prob = sp_prob
+
+    def __call__(self, rgb: Image.Image) -> Image.Image:
+        std = random.uniform(*self.std_range)
+        return Image.fromarray(
+            _add_image_noise(
+                np.array(rgb), gauss_std=std, sp_prob=self.sp_prob
+            ),
+            "RGB",
+        )
+
+
+class Blur(Transform):
+    """Gaussian blur."""
+
+    def __init__(self, sigma_range: Tuple[float, float], p: float = 1.0):
+        super().__init__(p)
+        self.sigma_range = sigma_range
+
+    def __call__(self, rgb: Image.Image) -> Image.Image:
+        return rgb.filter(
+            ImageFilter.GaussianBlur(radius=random.uniform(*self.sigma_range))
+        )
+
+
+class Jitter(Transform):
+    """Global contrast/brightness jitter."""
+
+    def __init__(
+        self,
+        contrast_range: Tuple[float, float] = (0.9, 1.1),
+        brightness_range: Tuple[float, float] = (0.95, 1.05),
+        p: float = 1.0,
+    ):
+        super().__init__(p)
+        self.contrast_range = contrast_range
+        self.brightness_range = brightness_range
+
+    def __call__(self, rgb: Image.Image) -> Image.Image:
+        rgb = ImageEnhance.Contrast(rgb).enhance(
+            random.uniform(*self.contrast_range)
+        )
+        rgb = ImageEnhance.Brightness(rgb).enhance(
+            random.uniform(*self.brightness_range)
+        )
+        return rgb

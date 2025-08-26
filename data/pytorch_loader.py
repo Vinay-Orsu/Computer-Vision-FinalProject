@@ -1,3 +1,5 @@
+"""PyTorch DataLoader for CAPTCHA dataset"""
+
 from pathlib import Path
 from typing import List, Tuple, Dict, Any
 import torch
@@ -33,6 +35,14 @@ class CAPTCHADataset(Dataset):
             self.char_to_idx[char] for char in text if char in self.char_to_idx
         ]
 
+    def __len__(self) -> int:
+        """Length is undefined for the base dataset; use a subclass."""
+        raise NotImplementedError("CAPTCHADataset is an abstract base-")
+
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
+        """Item retrieval is undefined for the base dataset; use a subclass."""
+        raise NotImplementedError("CAPTCHADataset is an abstract base.")
+
 
 class ProvidedCAPTCHADataset(CAPTCHADataset):
     """Dataset for loading existing CAPTCHA data from generator output"""
@@ -67,9 +77,10 @@ class ProvidedCAPTCHADataset(CAPTCHADataset):
         return len(self.samples)
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
-        if idx >= len(self.samples):
+        num_samples = len(self.samples)
+        if idx >= num_samples:
             raise IndexError(
-                f"Index {idx} out of range for dataset of size {len(self.samples)}"
+                f"Index {idx} out of range for dataset of size {num_samples}"
             )
 
         sample_data = self.samples[idx]
@@ -262,7 +273,7 @@ def create_dataloaders(
     )
 
     # Print summary
-    print(f"DataLoader Summary:")
+    print("DataLoader Summary:")
     if synthetic_train_loader:
         print(f"  - Synthetic train: {len(synthetic_train_dataset)} samples")
     if provided_train_loader:
