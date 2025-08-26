@@ -86,22 +86,25 @@ def rand_bg_color():
 
 
 def solid_bg(w, h):
+    """Generate a solid background image."""
     return Image.new("RGB", (w, h), rand_bg_color())
 
 
 def rand_text():
-    # Local defaults to avoid relying on external module constants.
-    ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-    L_MIN, L_MAX = 3, 8
-    L = random.randint(L_MIN, L_MAX)
-    return "".join(random.choice(ALPHABET) for _ in range(L))
+    """ Generate a random text string for CAPTCHA."""
+    alphabet = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    l_min, l_max = 3, 8
+    L = random.randint(l_min, l_max)
+    return "".join(random.choice(alphabet) for _ in range(L))
 
 
 def rect_corners(w, h):
+    """ Get corners of a rectangle of width w and height h. """
     return np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
 
 
 def rotate_points(points, angle, center):
+    """Rotate a set of points around a center point."""
     th = math.radians(angle)
     R = np.array(
         [[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]],
@@ -111,6 +114,7 @@ def rotate_points(points, angle, center):
 
 
 def shear_points(points, kx):
+    """Apply shear transformation to a set of points."""
     return points @ np.array([[1.0, kx], [0.0, 1.0]], dtype=np.float32).T
 
 
