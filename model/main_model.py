@@ -59,6 +59,10 @@ class MainModel(pl.LightningModule):
             nhead=4,
             d_ff=1024,
         )
+        # Initialize CTC Loss function
+        # blank: index of the blank label
+        # reduction: specifies the reduction to apply to the output ('mean' or 'sum')
+        # zero_infinity: whether to zero infinite losses and the associated gradients
 
         self.ctc_loss = nn.CTCLoss(blank=self.blank_index, zero_infinity=True)
 
@@ -129,6 +133,12 @@ class MainModel(pl.LightningModule):
         logits, input_lengths = self._logits_and_lengths(x, input_widths if len(batch) == 4 else None)
         log_probs = logits.log_softmax(dim=-1)  # (B, T, C)
         log_probs_TBC = log_probs.permute(1, 0, 2)  # (T, B, C) for CTCLoss
+
+        # Apply CTC loss during training/validation
+        # logits: output from the model (T, B, C)
+        # targets: ground truth labels (N, S)
+        # input_lengths: lengths of the inputs (N)
+        # target_lengths: lengths of the targets (N)
 
         loss = self.ctc_loss(
             log_probs_TBC,

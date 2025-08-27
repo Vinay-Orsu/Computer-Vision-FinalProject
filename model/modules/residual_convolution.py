@@ -26,4 +26,5 @@ class ResidualConv(ResidualModule):
         self.bn = torch.nn.BatchNorm2d(out_ch)
 
     def forward_main(self, x: torch.Tensor) -> torch.Tensor:
+        """Compute the main branch output."""
         return self.bn(self.conv(x))
