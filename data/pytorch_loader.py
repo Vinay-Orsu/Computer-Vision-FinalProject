@@ -1,9 +1,9 @@
 """PyTorch DataLoader for CAPTCHA dataset"""
 
 from pathlib import Path
-from typing import List, Tuple, Dict, Any
+from typing import List, Tuple, Dict, Any, Callable, Optional
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset, DataLoader, ConcatDataset
 import torchvision.transforms as transforms
 from PIL import Image
 
@@ -11,67 +11,63 @@ from util import load_labels, resolve_image_path, labels_path, images_dir
 
 
 class CAPTCHADataset(Dataset):
-    """Base CAPTCHA Dataset class for loading existing data"""
+    """Single dataset class for loading labeled CAPTCHA data from one root."""
 
     def __init__(
-        self, vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        self,
+        dataset_root: str,
+        part: str = "part1",
+        split: str = "train",
+        vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
     ):
         self.vocabulary = vocabulary
         self.char_to_idx = {char: idx for idx, char in enumerate(vocabulary)}
         self.idx_to_char = {idx: char for idx, char in enumerate(vocabulary)}
 
-        self.transform = transforms.Compose(
-            [
-                transforms.ToTensor(),
-                transforms.Normalize(
-                    mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
-                ),
-            ]
-        )
-
-    def encode_text(self, text: str) -> List[int]:
-        """Convert text to list of character indices"""
-        return [
-            self.char_to_idx[char] for char in text if char in self.char_to_idx
-        ]
-
-    def __len__(self) -> int:
-        """Length is undefined for the base dataset; use a subclass."""
-        raise NotImplementedError("CAPTCHADataset is an abstract base-")
-
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
-        """Item retrieval is undefined for the base dataset; use a subclass."""
-        raise NotImplementedError("CAPTCHADataset is an abstract base.")
-
-
-class ProvidedCAPTCHADataset(CAPTCHADataset):
-    """Dataset for loading existing CAPTCHA data from generator output"""
-
-    def __init__(
-        self,
-        dataset_root: str,
-        part: str = "part1",  # part1, part2, part3, part4
-        split: str = "train",
-    ):  # train, val, test
-
-        super().__init__()
         self.dataset_root = Path(dataset_root)
         self.part = part
         self.split = split
 
-        # Load all samples from labels.json
-        self.samples = self._load_all_samples()
-        print(f"Loaded {len(self.samples)} samples from {part}/{split}")
+        self.transform: Callable[[Image.Image], torch.Tensor] = (
+            transforms.Compose(
+                [
+                    transforms.ToTensor(),
+                    transforms.Normalize(
+                        mean=[0.485, 0.456, 0.406],
+                        std=[0.229, 0.224, 0.225],
+                    ),
+                ]
+            )
+        )
 
-    def _load_all_samples(self) -> List[Dict[str, Any]]:
-        """Load all samples from the labels.json file"""
-        labels_file = labels_path(self.dataset_root, self.part, self.split)
+        # Paths & loading
+        self._labels_file = labels_path(
+            self.dataset_root, self.part, self.split
+        )
+        self._images_dir = images_dir(self.dataset_root, self.part, self.split)
 
-        if not labels_file.exists():
-            print(f"Warning: No labels file found at {labels_file}")
-            return []
+        if not self._labels_file.exists():
+            # Defer handling to the builder; this dataset is effectively empty.
+            self.samples: List[Dict[str, Any]] = []
+            print(
+                f"Warning: No labels file at {self._labels_file} "
+                f"(skipping {self.dataset_root} -> {self.part}/{self.split})"
+            )
+        else:
+            self.samples = load_labels(self._labels_file)
 
-        return load_labels(labels_file)
+        if not self._images_dir.exists():
+            print(f"Warning: No images directory found at {self._images_dir}")
+
+        print(
+            f"Loaded {len(self.samples)} samples from {self.dataset_root} -> {part}/{split}"
+        )
+
+    def encode_text(self, text: str) -> List[int]:
+        """Convert text to list of character indices."""
+        return [
+            self.char_to_idx[char] for char in text if char in self.char_to_idx
+        ]
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -85,74 +81,20 @@ class ProvidedCAPTCHADataset(CAPTCHADataset):
 
         sample_data = self.samples[idx]
 
-        # Get image path and load image
-        images_dir_path = images_dir(self.dataset_root, self.part, self.split)
+        # Load image
         image_path = resolve_image_path(
-            images_dir_path, sample_data["image_id"]
+            self._images_dir, sample_data["image_id"]
         )
-        image = Image.open(image_path).convert("RGB")
+        pil_image = Image.open(image_path).convert("RGB")
 
         # Apply transforms
-        if self.transform:
-            image = self.transform(image)
+        img_tensor: torch.Tensor = self.transform(pil_image)
 
-        # Get text and encode it
-        text = sample_data["captcha_string"]
+        # Encode target
+        text: str = sample_data["captcha_string"]
         encoded_text = self.encode_text(text)
 
-        return image, encoded_text, text
-
-
-class SyntheticCAPTCHADataset(CAPTCHADataset):
-    """Dataset for loading pre-generated synthetic CAPTCHA data"""
-
-    def __init__(
-        self, dataset_root: str, part: str = "part1", split: str = "train"
-    ):
-
-        super().__init__()
-        self.dataset_root = Path(dataset_root)
-        self.part = part
-        self.split = split
-
-        # Load all synthetic samples
-        self.samples = self._load_all_samples()
-        print(
-            f"Loaded {len(self.samples)} synthetic samples from {part}/{split}"
-        )
-
-    def _load_all_samples(self) -> List[Dict[str, Any]]:
-        """Load synthetic data (same format as provided data)"""
-        labels_file = labels_path(self.dataset_root, self.part, self.split)
-
-        if not labels_file.exists():
-            print(f"Warning: No synthetic labels file found at {labels_file}")
-            return []
-
-        return load_labels(labels_file)
-
-    def __len__(self) -> int:
-        return len(self.samples)
-
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
-        sample_data = self.samples[idx]
-
-        # Load synthetic image
-        images_dir_path = images_dir(self.dataset_root, self.part, self.split)
-        image_path = resolve_image_path(
-            images_dir_path, sample_data["image_id"]
-        )
-        image = Image.open(image_path).convert("RGB")
-
-        # Apply transforms
-        if self.transform:
-            image = self.transform(image)
-
-        # Get text and encode
-        text = sample_data["captcha_string"]
-        encoded_text = self.encode_text(text)
-
-        return image, encoded_text, text
+        return img_tensor, encoded_text, text
 
 
 def captcha_collate_fn(batch):
@@ -188,104 +130,119 @@ def captcha_collate_fn(batch):
     }
 
 
+def _build_split_dataset(roots: List[str], part: str, split: str) -> Dataset:
+    """Build dataset by adding all sources that contain labels."""
+    candidates: List[Dataset] = []
+    for r in roots:
+        if r is None:
+            continue
+
+        labels_file = labels_path(Path(r), part, split)
+        imgs_dir = images_dir(Path(r), part, split)
+
+        if not labels_file.exists():
+            print(f"Skipping {r} -> {part}/{split}: no labels at {labels_file}")
+            continue
+        if not imgs_dir.exists():
+            print(f"Skipping {r} -> {part}/{split}: no data at {imgs_dir}")
+            continue
+
+        ds = CAPTCHADataset(r, part=part, split=split)
+        if len(ds) == 0:
+            print(f"Skipping {r} -> {part}/{split}: labels file is empty.")
+            continue
+
+        candidates.append(ds)
+
+    if len(candidates) == 0:
+        # No data available for this split across all roots.
+        raise FileNotFoundError(
+            f"No data available for split '{split}' in part '{part}'. "
+            f"Tried roots: {roots}. Ensure labels.json and images/ exist."
+        )
+
+    if len(candidates) == 1:
+        return candidates[0]
+
+    return ConcatDataset(candidates)
+
+
 def create_dataloaders(
-    dataset_root: str = "./data/synth_dataset",
-    part: str = "part1",
+    *,
+    part: str = "part4",
     batch_size: int = 256,
     num_workers: int = 4,
-) -> Tuple[DataLoader, DataLoader, DataLoader, DataLoader]:
+    provided_root: Optional[str] = None,
+    synth_root: Optional[str] = None,
+) -> Tuple[DataLoader, DataLoader, DataLoader]:
     """
-    Create DataLoaders for existing synthetic and provided data
+    Create DataLoaders by mixing any available data from the given roots.
 
     Args:
-        dataset_root: Path to data directory
         part: Which part (part1, part2, part3, part4)
         batch_size: Batch size for training
         num_workers: Number of worker processes
+        provided_root: Path to provided data directory (optional)
+        synth_root: Path to synthetic data directory (optional)
 
     Returns:
-        synthetic_train_loader, provided_train_loader, val_loader, test_loader
+        train_loader, test_loader, val_loader  (same order as your original code)
     """
-
     print(f"Creating DataLoaders for {part}")
 
-    # Synthetic data loaders (if available)
-    synthetic_train_dataset = SyntheticCAPTCHADataset(
-        dataset_root, part, "train"
+    roots: List[str] = [r for r in [provided_root, synth_root] if r]
+    if not roots:
+        raise ValueError("create_dataloaders requires at least one root.")
+
+    # Build datasets per split (concatenate sources that exist)
+    train_data = _build_split_dataset(roots, part=part, split="train")
+    val_data = _build_split_dataset(roots, part=part, split="val")
+    test_data = _build_split_dataset(roots, part=part, split="test")
+
+    # DataLoaders
+    train_loader = DataLoader(
+        train_data,
+        batch_size=batch_size,
+        shuffle=True,  # shuffle across concatenated sources
+        num_workers=num_workers,
+        collate_fn=captcha_collate_fn,
+        pin_memory=True,
     )
 
-    # Provided data loaders
-    provided_train_dataset = ProvidedCAPTCHADataset(dataset_root, part, "train")
-    val_dataset = ProvidedCAPTCHADataset(dataset_root, part, "val")
-    test_dataset = ProvidedCAPTCHADataset(dataset_root, part, "test")
-
-    # Create DataLoaders
-    synthetic_train_loader = (
-        DataLoader(
-            synthetic_train_dataset,
-            batch_size=batch_size,
-            shuffle=True,
-            num_workers=num_workers,
-            collate_fn=captcha_collate_fn,
-            pin_memory=True,
-        )
-        if len(synthetic_train_dataset) > 0
-        else None
+    val_loader = DataLoader(
+        val_data,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        collate_fn=captcha_collate_fn,
+        pin_memory=True,
     )
 
-    provided_train_loader = (
-        DataLoader(
-            provided_train_dataset,
-            batch_size=batch_size,
-            shuffle=True,
-            num_workers=num_workers,
-            collate_fn=captcha_collate_fn,
-            pin_memory=True,
-        )
-        if len(provided_train_dataset) > 0
-        else None
+    test_loader = DataLoader(
+        test_data,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        collate_fn=captcha_collate_fn,
+        pin_memory=True,
     )
 
-    val_loader = (
-        DataLoader(
-            val_dataset,
-            batch_size=batch_size,
-            shuffle=False,
-            num_workers=num_workers,
-            collate_fn=captcha_collate_fn,
-            pin_memory=True,
-        )
-        if len(val_dataset) > 0
-        else None
-    )
+    return train_loader, test_loader, val_loader
 
-    test_loader = (
-        DataLoader(
-            test_dataset,
-            batch_size=batch_size,
-            shuffle=False,
-            num_workers=num_workers,
-            collate_fn=captcha_collate_fn,
-            pin_memory=True,
-        )
-        if len(test_dataset) > 0
-        else None
-    )
 
-    # Print summary
-    print("DataLoader Summary:")
-    if synthetic_train_loader:
-        print(f"  - Synthetic train: {len(synthetic_train_dataset)} samples")
-    if provided_train_loader:
-        print(f"  - Provided train: {len(provided_train_dataset)} samples")
-    if val_loader:
-        print(f"  - Validation: {len(val_dataset)} samples")
-    if test_loader:
-        print(f"  - Test: {len(test_dataset)} samples")
-
-    return (
-        synthetic_train_loader,
-        provided_train_loader,
-        val_loader,
-        test_loader,
+if __name__ == "__main__":
+    train, test, val = create_dataloaders(
+        provided_root="./data/cv_dataset",
+        synth_root="./data/synth_dataset",
+        part="part4",
+        batch_size=256,
+        num_workers=4,
     )
+    # summary of entries per loader
+    for name, loader in zip(["train", "test", "val"], [train, test, val]):
+        print(f"{name.capitalize()} DataLoader:")
+        print(f"  Number of batches: {len(loader)}")
+        print(f"  Batch size: {loader.batch_size}")
+        print(f"  Number of workers: {loader.num_workers}")
+
+    print("DataLoaders created successfully.")
