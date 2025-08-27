@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import List, Tuple, Dict, Any, Callable, Optional
 import torch
-from torch.utils.data import Dataset, DataLoader, ConcatDataset
+from torch.utils.data import Dataset, DataLoader, ConcatDataset, Subset
 import torchvision.transforms as transforms
 from PIL import Image
 
@@ -60,7 +60,9 @@ class CAPTCHADataset(Dataset):
             print(f"Warning: No images directory found at {self._images_dir}")
 
         print(
-            f"Loaded {len(self.samples)} samples from {self.dataset_root} -> {part}/{split}"
+            "Loaded "
+            f"{len(self.samples)} samples from {self.dataset_root} "
+            f"-> {part}/{split}"
         )
 
     def encode_text(self, text: str) -> List[int]:
@@ -174,6 +176,7 @@ def create_dataloaders(
     num_workers: int = 4,
     provided_root: Optional[str] = None,
     synth_root: Optional[str] = None,
+    max_samples: Optional[int] = None
 ) -> Tuple[DataLoader, DataLoader, DataLoader]:
     """
     Create DataLoaders by mixing any available data from the given roots.
@@ -184,9 +187,10 @@ def create_dataloaders(
         num_workers: Number of worker processes
         provided_root: Path to provided data directory (optional)
         synth_root: Path to synthetic data directory (optional)
+        max_samples: If set, cap each split to this
 
     Returns:
-        train_loader, test_loader, val_loader  (same order as your original code)
+        train_loader, test_loader, val_loader
     """
     print(f"Creating DataLoaders for {part}")
 
@@ -198,6 +202,16 @@ def create_dataloaders(
     train_data = _build_split_dataset(roots, part=part, split="train")
     val_data = _build_split_dataset(roots, part=part, split="val")
     test_data = _build_split_dataset(roots, part=part, split="test")
+
+    # Optionally cap dataset sizes for quick experiments/debugging
+    if isinstance(max_samples, int) and max_samples > 0:
+        def cap(ds):
+            n = min(max_samples, len(ds))
+            return Subset(ds, range(n))
+
+        train_data = cap(train_data)
+        val_data = cap(val_data)
+        test_data = cap(test_data)
 
     # DataLoaders
     train_loader = DataLoader(
@@ -237,6 +251,7 @@ if __name__ == "__main__":
         part="part4",
         batch_size=256,
         num_workers=4,
+        max_samples=2
     )
     # summary of entries per loader
     for name, loader in zip(["train", "test", "val"], [train, test, val]):
