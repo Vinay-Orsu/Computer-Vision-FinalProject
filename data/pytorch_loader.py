@@ -253,11 +253,5 @@ if __name__ == "__main__":
         num_workers=4,
         max_samples=2
     )
-    # summary of entries per loader
-    for name, loader in zip(["train", "test", "val"], [train, test, val]):
-        print(f"{name.capitalize()} DataLoader:")
-        print(f"  Number of batches: {len(loader)}")
-        print(f"  Batch size: {loader.batch_size}")
-        print(f"  Number of workers: {loader.num_workers}")
 
     print("DataLoaders created successfully.")
