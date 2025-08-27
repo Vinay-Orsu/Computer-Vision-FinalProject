@@ -26,9 +26,9 @@ from util import (
 DATASET_ROOT = Path("./data/synth_dataset")
 PART = "part4"
 
-NUM_TRAIN = 5
-NUM_TEST = 5
-NUM_VAL = 5
+NUM_TRAIN = 10
+NUM_TEST = 10
+NUM_VAL = 10
 
 W, H = 640, 160
 ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
@@ -47,9 +47,9 @@ P_OVERLAP = 0.50  # overlapping
 
 # CONFIG
 ROT_DEG_BASE = 45
-ROT_DEG_LARGE = 80
-SHEAR_MAX = 0.30
-MARGIN_PX = 6
+ROT_DEG_LARGE = 180
+SHEAR_MAX = 0.45
+MARGIN_PX = 10
 
 # Lines
 LINE_COUNT_RANGE = (1, 2)
@@ -61,7 +61,7 @@ CIRCLE_COUNT_RANGE = (2, 6)
 CIRCLE_RADIUS_RANGE = (6, 24)
 
 # Symbols
-DISTRACTOR_CHARS = list("¡¿※☆•§¶ΩβλΔπ∑#@&%?")
+DISTRACTOR_CHARS = list("*#?✓")
 SYMBOL_COUNT_RANGE = (1, 3)
 
 # Noise
