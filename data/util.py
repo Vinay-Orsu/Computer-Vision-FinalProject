@@ -64,15 +64,46 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
     return data
 
 
-def resolve_image_path(images_dir_path: Path, image_id: str) -> Path:
-    """Resolve image path for given image_id, ensuring it exists."""
-    img_path = images_dir_path / f"{image_id}.png"
-    if not img_path.exists():
-        # Provide a clearer error so users can fix pathing issues quickly.
-        raise FileNotFoundError(
-            f"Image not found for image_id '{image_id}': {img_path}"
-        )
-    return img_path.resolve()
+def resolve_image_path(images_dir: Path, image_id: str) -> Path:
+    """
+    Resolve an image path whether image_id includes an extension or not.
+    Tries the exact name first, then common extensions, then a glob on the stem.
+    """
+    images_dir = Path(images_dir)
+    # 1) exact as given
+    exact = images_dir / image_id
+    if exact.exists():
+        return exact
+
+    p = Path(image_id)
+    stem, suffix = p.stem, p.suffix.lower()
+
+    exts = [".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"]
+
+    # 2) if an extension was provided, try that and also common variants on the stem
+    if suffix:
+        cand = images_dir / f"{stem}{suffix}"
+        if cand.exists():
+            return cand
+        for ext in exts:
+            cand = images_dir / f"{stem}{ext}"
+            if cand.exists():
+                return cand
+    else:
+        # 3) no extension given: try common ones
+        for ext in exts:
+            cand = images_dir / f"{image_id}{ext}"
+            if cand.exists():
+                return cand
+
+    # 4) last resort: glob stem.*
+    matches = list(images_dir.glob(stem + ".*"))
+    if matches:
+        return matches[0]
+
+    raise FileNotFoundError(
+        f"Image not found for image_id '{image_id}': {images_dir / image_id}"
+    )
 
 
 # Randomness / backgrounds / text
