@@ -6,7 +6,7 @@ This repository implements a deep learning pipeline for CAPTCHA recognition usin
 
 ### Root Files
 - **requirements.txt**  
-  Lists Python dependencies: `pillow`, `numpy`, `lightning`, `torch`, `torchvision`.
+  Lists Python dependencies: `pillow`, `numpy`, `torch`, `torchvision`.
 
 - **.gitignore**  
   Specifies files and directories to be ignored by Git, including Python artifacts, data, logs, and IDE files.
