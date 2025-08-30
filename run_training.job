@@ -3,6 +3,7 @@
 #SBATCH --output=results_%A_%a.out
 #SBATCH --time=12:00:00
 #SBATCH --ntasks=1
+#SBATCH --cpus-per-task=8
 #SBATCH --gres=gpu:a40:1
 #SBATCH --nodes=1
 
