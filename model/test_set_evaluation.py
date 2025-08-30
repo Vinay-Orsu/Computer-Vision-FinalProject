@@ -50,7 +50,7 @@ class EvalConfig:
     seed: int = 123
 
     # model / runtime
-    ckpt: str = "../checkpoints/model_step9535.pt"
+    ckpt: str = "../checkpoints/model_step26250.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto
@@ -148,9 +148,7 @@ def evaluate(cfg: EvalConfig) -> None:
         raise RuntimeError("No labeled test loader available. Check synth_root and dataset contents.")
 
     # Instantiate model (hyperparams that affect architecture should mirror training; scalar LR/etc do not matter here)
-    model = MainModel(
-        lr=5e-5, total_epochs=1, warmup_epochs=0, weight_decay=0.0, alpha=50.0, betas=(0.9, 0.999)
-    ).to(device)
+    model = MainModel().to(device)
 
     if cfg.compile and hasattr(torch, "compile"):
         model = torch.compile(model)  # type: ignore
