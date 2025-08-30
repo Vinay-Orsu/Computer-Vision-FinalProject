@@ -59,7 +59,7 @@ class TrainConfig:
     # logging and checkpoints
     log_interval: int = 10
     ckpt_dir: str = "../checkpoints"
-    resume_path: Optional[str] = "../checkpoints/model_step9535.pt"
+    resume_path: Optional[str] = None
 
 
 CFG = TrainConfig()
