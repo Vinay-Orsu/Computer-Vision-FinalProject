@@ -41,8 +41,8 @@ class TrainConfig:
     seed: int = 123
 
     # optimization
-    epochs: int = 500
-    warmup_epochs: int = 5
+    epochs: int = 10
+    warmup_epochs: int = 1
 
     # independent learning rates
     lr_backbone: float = 3e-4
