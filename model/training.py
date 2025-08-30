@@ -6,6 +6,8 @@ import time
 import warnings
 from dataclasses import dataclass
 from typing import Optional, Tuple, Dict
+from dotenv import load_dotenv
+load_dotenv()
 
 import torch
 from torch import nn
@@ -36,10 +38,10 @@ warnings.filterwarnings(
 @dataclass(frozen=True)
 class TrainConfig:
     # data
-    provided_root: str = "./data/cv_dataset"
-    synth_root: str = "./data/synth_dataset"
-    batch_size: int = 80
-    num_workers: int = 8
+    provided_root: str = os.getenv("PROVIDED_ROOT", "./data/cv_dataset")
+    synth_root: str = os.getenv("SYNTH_ROOT", "./data/synth_dataset")
+    batch_size: int = int(os.getenv("BATCH_SIZE", "80"))
+    num_workers: int = int(os.getenv("NUM_WORKERS", "8"))
     pin_memory: bool = True
     max_items: Optional[int] = None
     max_items_per_split: Optional[Dict[str, int]] = None
@@ -62,8 +64,8 @@ class TrainConfig:
     min_lr_ratio: float = 0.1
 
     # logging and checkpoints
-    log_interval: int = 10
-    ckpt_dir: str = "../checkpoints"
+    log_interval: int = int(os.getenv("LOG_INTERVAL", "200"))
+    ckpt_dir: str = os.getenv("CKPT_DIR", "../checkpoints")
     resume_path: Optional[str] = None
 
 
@@ -480,7 +482,7 @@ class Trainer:
         return str(tgt_ids)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":    
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     torch.set_float32_matmul_precision("medium")

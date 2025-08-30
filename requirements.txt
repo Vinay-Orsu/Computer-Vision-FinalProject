@@ -2,3 +2,4 @@ pillow
 numpy
 torch
 torchvision
+python-dotenv
