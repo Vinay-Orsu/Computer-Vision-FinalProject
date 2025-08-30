@@ -1,5 +1,4 @@
 pillow
 numpy
-lightning
 torch
 torchvision
