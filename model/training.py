@@ -50,10 +50,10 @@ class TrainConfig:
     warmup_epochs: int = 5
 
     # independent learning rates
-    lr_backbone: float = 3e-4
-    lr_head: float = 1e-3
+    lr_backbone: float = 3e-3
+    lr_encoder_head: float = 1e-2
 
-    weight_decay: float = 1e-4
+    weight_decay: float = 0.02
     alpha: float = 50.0
     betas: Tuple[float, float] = (0.9, 0.999)
     grad_clip: float = 1.0
@@ -64,7 +64,7 @@ class TrainConfig:
     # logging and checkpoints
     log_interval: int = 10
     ckpt_dir: str = "../checkpoints"
-    resume_path: Optional[str] = "../checkpoints/model_step45000.pt"
+    resume_path: Optional[str] = None
 
 
 CFG = TrainConfig()
@@ -251,13 +251,13 @@ class Trainer:
             },
             {
                 "params": self.model_without_ddp.head.parameters(),
-                "lr": cfg.lr_head,
+                "lr": cfg.lr_encoder_head,
                 "weight_decay": cfg.weight_decay,
                 "alpha": cfg.alpha,
                 "betas": cfg.betas,
             },
         ]
-        self.optimizer = RLion(param_groups, bias_correction=True)
+        self.optimizer = RLion(param_groups)
 
         # LR schedule applies to all param groups
         self.scheduler = _build_scheduler(self.optimizer, steps_per_epoch=len(self.train_loader), cfg=cfg)
