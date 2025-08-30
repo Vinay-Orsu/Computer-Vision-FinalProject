@@ -114,23 +114,18 @@ class MainModel(nn.Module):
     # -------------------------
     # Public API used by training code
     # -------------------------
-    def ctc_step(
-        self,
-        batch: Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Optional[torch.Tensor]],
-    ) -> torch.Tensor:
-        """Compute CTC loss for one batch. Supports 3 or 4 tuple batches."""
+    def ctc_step(self, batch):
         if len(batch) == 3:
             x, targets, target_lengths = batch
-            input_widths = None
-        elif len(batch) == 4:
-            x, targets, target_lengths, input_widths = batch
+            logits, model_input_lengths = self.logits_and_lengths(x, None)
         else:
-            raise ValueError("Batch must be (images, targets, target_lengths) or (images, targets, target_lengths, input_widths)")
+            x, targets, target_lengths, input_lengths = batch
+            logits, model_input_lengths = self.logits_and_lengths(x, None)
+            model_input_lengths = input_lengths  # use dataloader’s feature lengths
 
-        logits, input_lengths = self.logits_and_lengths(x, input_widths)
-        log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # (T, B, C)
-        loss = self.ctc_loss(log_probs, targets, input_lengths, target_lengths)
-        return loss
+        log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)
+        return self.ctc_loss(log_probs.float(), targets, model_input_lengths, target_lengths)
+
 
     @torch.no_grad()
     def greedy_decode(self, x: torch.Tensor) -> List[str]:

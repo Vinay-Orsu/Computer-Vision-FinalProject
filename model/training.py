@@ -33,7 +33,7 @@ class TrainConfig:
     # data
     provided_root: str = "../data/data/cv_dataset"
     synth_root: str = "../data/data/synth_dataset"
-    batch_size: int = 64
+    batch_size: int = 32
     num_workers: int = 8
     pin_memory: bool = True
     max_items: Optional[int] = None
@@ -43,8 +43,15 @@ class TrainConfig:
     # optimization
     epochs: int = 500
     warmup_epochs: int = 5
+
+    # independent learning rates
+    lr_backbone: float = 3e-4
+    lr_head: float = 1e-3
+
+    # legacy single-lr field kept for backward compatibility, not used when param groups are built
     lr: float = 5e-5
-    weight_decay: float = 0.025
+
+    weight_decay: float = 1e-4
     alpha: float = 50.0
     betas: Tuple[float, float] = (0.9, 0.999)
     grad_clip: float = 1.0
@@ -53,9 +60,9 @@ class TrainConfig:
     min_lr_ratio: float = 0.1
 
     # logging and checkpoints
-    log_interval: int = 50
+    log_interval: int = 10
     ckpt_dir: str = "../checkpoints"
-    resume_path: Optional[str] = None
+    resume_path: Optional[str] = "../checkpoints/model_step9535.pt"
 
 
 CFG = TrainConfig()
@@ -73,7 +80,11 @@ def _load_checkpoint(path: str, model: nn.Module, optimizer: Optional[torch.opti
     ckpt = torch.load(path, map_location="cpu")
     model.load_state_dict(ckpt["model"])
     if optimizer is not None and "optimizer" in ckpt:
-        optimizer.load_state_dict(ckpt["optimizer"])
+        try:
+            optimizer.load_state_dict(ckpt["optimizer"])
+        except Exception as e:
+            # Param group mismatch between old single-lr optimizer and new two-group optimizer
+            print(f"Warning: could not load optimizer state from checkpoint due to: {e}")
     return int(ckpt.get("step", 0))
 
 
@@ -130,7 +141,7 @@ class Trainer:
 
         # Model
         self.model = MainModel(
-            lr=cfg.lr,
+            lr=cfg.lr,  # retained but unused for per-group setup
             total_epochs=cfg.epochs,
             warmup_epochs=cfg.warmup_epochs,
             weight_decay=cfg.weight_decay,
@@ -143,16 +154,26 @@ class Trainer:
 
         print(f"Trainable params: {count_parameters(self.model):,}")
 
-        # Optimizer and LR schedule
-        self.optimizer = RLion(
-            self.model.parameters(),
-            lr=cfg.lr,
-            betas=cfg.betas,
-            alpha=cfg.alpha,
-            weight_decay=cfg.weight_decay,
-            bias_correction=True,
-        )
+        # Optimizer with two param groups: backbone and head
+        param_groups = [
+            {
+                "params": self.model.backbone.parameters(),
+                "lr": cfg.lr_backbone,
+                "weight_decay": cfg.weight_decay,
+                "alpha": cfg.alpha,
+                "betas": cfg.betas,
+            },
+            {
+                "params": self.model.head.parameters(),
+                "lr": cfg.lr_head,
+                "weight_decay": cfg.weight_decay,
+                "alpha": cfg.alpha,
+                "betas": cfg.betas,
+            },
+        ]
+        self.optimizer = RLion(param_groups, bias_correction=True)
 
+        # LR schedule applies to all param groups
         self.scheduler = _build_scheduler(self.optimizer, steps_per_epoch=len(self.train_loader), cfg=cfg)
         self.scaler = (torch.amp.GradScaler("cuda") if (cfg.amp and self.device.type == "cuda") else None)
 
@@ -183,15 +204,17 @@ class Trainer:
             input_lengths = batch["input_lengths"].to(self.device)    # [N]
             batch_size = images.size(0)
 
+            assert targets.min().item() >= 0 and targets.max().item() < self.model.vocab_size
+            assert target_lengths.sum().item() == targets.numel()
+            assert (target_lengths > 0).all()
+
             self.optimizer.zero_grad(set_to_none=True)
 
             if self.cfg.amp:
-                # Autocast for the current device; GradScaler only on CUDA
                 device_type = "cuda" if self.device.type == "cuda" else "cpu"
                 assert self.scaler is not None or device_type != "cuda"
                 scale_before = self.scaler.get_scale() if self.scaler is not None else None
                 with torch.amp.autocast(device_type):
-                    # Use the model's training step function that expects a tuple
                     loss = self.model.ctc_step((images, targets, target_lengths, input_lengths))
                 if self.scaler is not None:
                     self.scaler.scale(loss).backward()
@@ -200,12 +223,10 @@ class Trainer:
                         torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
                     self.scaler.step(self.optimizer)
                     self.scaler.update()
-                    # Only step LR scheduler if optimizer actually stepped (avoid PyTorch warning)
                     scale_after = self.scaler.get_scale()
-                    overflowed = scale_after < scale_before  # decreased scale => step was skipped due to inf/nan
+                    overflowed = scale_after < scale_before
                     did_step = not overflowed
                 else:
-                    # CPU autocast path: no scaler, regular backward
                     loss.backward()
                     if self.cfg.grad_clip and self.cfg.grad_clip > 0:
                         torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
@@ -232,19 +253,20 @@ class Trainer:
                 now = time.time()
                 elapsed = now - last_log_time
                 last_log_time = now
-                lr = self.optimizer.param_groups[0]["lr"]
+                # log both lrs
+                lrs = [pg["lr"] for pg in self.optimizer.param_groups]
+                lr_str = " / ".join(f"{lr:.6g}" for lr in lrs)
                 avg_loss = running_loss / max(1, batch_count)
                 it_per_sec = (self.cfg.log_interval * 1.0) / max(1e-6, elapsed) if self.step % self.cfg.log_interval == 0 else (bidx / max(1e-6, now - epoch_start))
                 img_per_sec = it_per_sec * batch_size
                 progress = f"{bidx}/{num_batches} ({100.0 * bidx / max(1, num_batches):.1f}%)"
-                # ETA based on epoch progress
                 epoch_elapsed = now - epoch_start
                 remaining_batches = num_batches - bidx
                 eta_sec = (epoch_elapsed / max(1, bidx)) * remaining_batches
                 print(
                     f"[epoch {epoch_idx + 1}] {progress}  "
                     f"step {self.step}  loss {batch_loss:.4f}  avg {avg_loss:.4f}  "
-                    f"lr {lr:.6g}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s"
+                    f"lr(backbone/head) {lr_str}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s"
                 )
 
     @torch.inference_mode()
@@ -259,7 +281,6 @@ class Trainer:
             target_lengths = batch["target_lengths"].to(self.device)
             input_lengths = batch["input_lengths"].to(self.device)
 
-            # Get logits and input lengths from the model if available, else use provided input_lengths
             logits, model_input_lengths = self.model.logits_and_lengths(images, input_lengths)  # type: ignore[arg-type]
             log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # [T, N, V]
             loss = self.model.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
