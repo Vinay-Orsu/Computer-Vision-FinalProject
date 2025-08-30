@@ -100,9 +100,9 @@ def _build_scheduler(optimizer: torch.optim.Optimizer, steps_per_epoch: int, cfg
 # Trainer
 # =========================
 class Trainer:
-    def __init__(self, cfg: TrainConfig = CFG, device: Optional[torch.device] = None) -> None:
+    def __init__(self, cfg: TrainConfig = CFG) -> None:
         self.cfg = cfg
-        self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         # Build loaders from your helper
         train_loaders = load_train_loaders(
@@ -253,10 +253,28 @@ class Trainer:
                 epoch_elapsed = now - epoch_start
                 remaining_batches = num_batches - bidx
                 eta_sec = (epoch_elapsed / max(1, bidx)) * remaining_batches
+
+                with torch.no_grad():
+                    feats = self.model.backbone(images)
+                    t = feats.shape[-1]
+                    max_l = int(target_lengths.max())
+
+                with torch.no_grad():
+                    logits_dbg, feat_len_dbg = self.model.logits_and_lengths(images, input_lengths)
+                    probs_dbg = logits_dbg.softmax(dim=-1)
+                    mean_p_blank = probs_dbg[..., self.model.blank_index].mean().item()
+
+                    # Check that provided lengths match feature width
+                    Wp = logits_dbg.size(1)  # sequence length used by head
+                    # if your dataloader gave original pixel widths, expect approx ceil(width/8); if it gave feature lengths expect equality
+                    ratio = (feat_len_dbg.float() / Wp).mean().item()
+
                 print(
                     f"[epoch {epoch_idx + 1}] {progress}  "
                     f"step {self.step}  loss {batch_loss:.4f}  avg {avg_loss:.4f}  "
-                    f"lr(backbone/head) {lr_str}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s"
+                    f"lr(backbone/head) {lr_str}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s  "
+                    f"Blanks: p_blank={mean_p_blank:.3f}  Wp={Wp}  mean(feat_len/Wp)={ratio:.3f}  "
+                    f"Windows: T={t} with max_l={max_l}. Too small: {t < max(2*max_l, max_l + 4)}  "
                 )
 
     @torch.inference_mode()
@@ -273,7 +291,7 @@ class Trainer:
 
             logits, model_input_lengths = self.model.logits_and_lengths(images, input_lengths)  # type: ignore[arg-type]
             log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # [T, N, V]
-            loss = self.model.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
+            loss = self.model.ctc_loss(log_probs.float(), targets, model_input_lengths, target_lengths)
 
             batch_size = images.size(0)
             total_loss += loss.item() * batch_size

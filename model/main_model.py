@@ -72,7 +72,7 @@ class MainModel(nn.Module):
         self,
         x: torch.Tensor,
         input_widths: Optional[torch.Tensor] = None,
-        downsample: int = 8,
+        downsample: int = 1,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """Compute logits and per sample input lengths from images.
         If input_widths is None, assumes uniform length from feature map width.
@@ -81,16 +81,24 @@ class MainModel(nn.Module):
         feats = self.backbone(x)  # (B, 512, H', W')
         B, _C, _Hp, Wp = feats.shape
 
+        feat_lengths: torch.Tensor
+        key_padding_mask: Optional[torch.Tensor]
+
         if input_widths is not None:
-            # ceil(input_width / downsample)
-            feat_lengths = torch.div(input_widths + (downsample - 1), downsample, rounding_mode="floor")
-            feat_lengths = torch.clamp(feat_lengths, min=1)
+            iw = input_widths.to(device=x.device, dtype=torch.long).clamp_min(1)
+            # Auto-detect: feature lengths vs pixel widths
+            if torch.max(iw) <= Wp:
+                # Already feature lengths, do NOT divide again
+                feat_lengths = iw
+            else:
+                # Pixel widths, convert to feature lengths
+                feat_lengths = torch.div(iw + (downsample - 1), downsample, rounding_mode="floor").clamp_min(1)
             key_padding_mask = self._compute_key_padding_mask(feat_lengths, Wp)
         else:
             feat_lengths = torch.full((B,), Wp, dtype=torch.long, device=x.device)
             key_padding_mask = None
 
-        logits = self.head(feats, key_padding_mask=key_padding_mask)  # (B, W', C)
+        logits = self.head(feats, key_padding_mask=key_padding_mask)  # (B, Wp, C)
         if logits.shape[-1] != self.vocab_size + 1:
             raise ValueError(
                 f"Head must output |V|+1 classes. Got {logits.shape[-1]}, expected {self.vocab_size + 1}."
