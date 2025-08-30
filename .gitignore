@@ -31,7 +31,7 @@ checkpoints/
 *.onnx
 
 # Data
-data/data/cv_dataset/
+data/cv_dataset/
 data/synth_dataset/
 *.h5
 *.npz
