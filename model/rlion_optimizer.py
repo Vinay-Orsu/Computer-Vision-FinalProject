@@ -23,9 +23,8 @@ class RLion(Optimizer):
         params: Iterable[Any],
         lr: float = 1e-3,
         betas: Tuple[float, float] = (0.9, 0.999),
-        alpha: float = 1.0,
+        alpha: float = 50,
         weight_decay: float = 0.025,
-        bias_correction: bool = True,
     ) -> None:
         """
         Initialize the RLion optimizer.
@@ -50,7 +49,6 @@ class RLion(Optimizer):
             "betas": tuple(betas),
             "alpha": float(alpha),
             "weight_decay": float(weight_decay),
-            "bias_correction": bool(bias_correction),
         }
         super().__init__(params, defaults)
 
@@ -78,7 +76,6 @@ class RLion(Optimizer):
             beta1, beta2 = group["betas"]
             alpha: float = group["alpha"]
             wd: float = group["weight_decay"]
-            use_bc: bool = group["bias_correction"]
 
             for p in group["params"]:
                 if p.grad is None:
@@ -105,11 +102,10 @@ class RLion(Optimizer):
                 # c_t = beta1 * m_{t-1} + (1 - beta1) * g_t   (use m, not previous c)
                 c.copy_(m).mul_(beta1).add_(grad, alpha=1.0 - beta1)
 
-                # bias correction on c if requested (do it in-place to reuse c)
-                if use_bc:
-                    denom = 1.0 - math.pow(beta1, t)
-                    # Safe since c is a temp buffer; no need to keep the uncorrected c
-                    c.div_(denom)
+                # bias correction on c (do it in-place to reuse c)
+                denom = 1.0 - math.pow(beta1, t)
+                # Safe since c is a temp buffer; no need to keep the uncorrected c
+                c.div_(denom)
 
                 # u_t = (2/pi) * atan(alpha * c) + wd * theta_{t-1}
                 # Reuse c as the update buffer to avoid extra allocations
