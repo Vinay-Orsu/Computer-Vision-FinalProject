@@ -2,7 +2,6 @@
 #SBATCH --job-name=run_experiment
 #SBATCH --output=results_%A_%a.out
 #SBATCH --time=12:00:00
-#SBATCH --array=0-4
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:a40:1
 #SBATCH --nodes=1
