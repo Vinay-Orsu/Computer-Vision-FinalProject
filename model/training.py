@@ -50,10 +50,10 @@ class TrainConfig:
     warmup_epochs: int = 5
 
     # independent learning rates
-    lr_backbone: float = 3e-3
-    lr_encoder_head: float = 1e-2
+    lr_backbone: float = 3e-4
+    lr_encoder_head: float = 1e-3
 
-    weight_decay: float = 0.02
+    weight_decay: float = 0.0025
     alpha: float = 50.0
     betas: Tuple[float, float] = (0.9, 0.999)
     grad_clip: float = 1.0
@@ -377,12 +377,18 @@ class Trainer:
                     w_p = logits_dbg.size(1)
                     ratio = (feat_len_dbg.float() / w_p).mean().item()
 
+                    # NEW: show greedy prediction for the first image in the batch
+                    pred_text_0 = self._ctc_greedy_text(logits_dbg[0], int(feat_len_dbg[0].item()))
+                    # Optional: show target for the first sample
+                    tgt_text_0 = self._decode_target0(targets, target_lengths)
+
                 print(
                     f"[epoch {epoch_idx + 1}] {progress}  "
                     f"step {self.step}  loss {batch_loss:.4f}  avg {avg_loss:.4f}  "
                     f"lr(backbone/head) {lr_str}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s  "
                     f"Blanks: p_blank={mean_p_blank:.3f}  Wp={w_p}  mean(feat_len/Wp)={ratio:.3f}  "
                     f"Windows: T={t} with max_l={max_l}. Too small: {t < max(2*max_l, max_l + 4)}  "
+                    f"| pred[0]={pred_text_0}  target[0]={tgt_text_0}"
                 )
 
     @torch.inference_mode()
@@ -424,6 +430,54 @@ class Trainer:
                 _save_checkpoint(self.model_without_ddp, self.optimizer, self.step, ckpt_path)
         if self.distributed:
             dist.barrier()
+
+    # DEBUG
+
+    def _ctc_greedy_text(self, logits_row: torch.Tensor, valid_len: int) -> str:
+        """
+        logits_row: [W, V] for a single sample
+        valid_len: number of valid time steps from logits_and_lengths
+        Returns a human readable prediction if possible, else the list of ids.
+        """
+        blank = int(getattr(self.model_without_ddp, "blank_index", 0))
+        # Argmax per frame
+        pred_ids = logits_row[:valid_len].argmax(dim=-1).tolist()
+        # CTC collapse
+        collapsed = []
+        prev = None
+        for idx in pred_ids:
+            if idx != prev and idx != blank:
+                collapsed.append(idx)
+            prev = idx
+
+        # Try to turn ids into text if the model exposes a decoder or mapping
+        decode_fn = getattr(self.model_without_ddp, "decode_tokens", None)
+        if callable(decode_fn):
+            try:
+                return decode_fn(collapsed)
+            except Exception:
+                pass
+
+        idx_to_token = getattr(self.model_without_ddp, "idx_to_token", None)
+        if idx_to_token is not None:
+            try:
+                return "".join(idx_to_token[i] for i in collapsed)
+            except Exception:
+                pass
+
+        # Fallback to raw ids
+        return str(collapsed)
+
+    def _decode_target0(self, targets: torch.Tensor, target_lengths: torch.Tensor) -> str:
+        t0 = int(target_lengths[0].item())
+        tgt_ids = targets[:t0].tolist()
+        idx_to_token = getattr(self.model_without_ddp, "idx_to_token", None)
+        if idx_to_token is not None:
+            try:
+                return "".join(idx_to_token[i] for i in tgt_ids)
+            except Exception:
+                pass
+        return str(tgt_ids)
 
 
 if __name__ == "__main__":
