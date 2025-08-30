@@ -36,9 +36,9 @@ warnings.filterwarnings(
 @dataclass(frozen=True)
 class TrainConfig:
     # data
-    provided_root: str = "../data/data/cv_dataset"
-    synth_root: str = "../data/data/synth_dataset"
-    batch_size: int = 32
+    provided_root: str = "./data/cv_dataset"
+    synth_root: str = "./data/synth_dataset"
+    batch_size: int = 80
     num_workers: int = 8
     pin_memory: bool = True
     max_items: Optional[int] = None
