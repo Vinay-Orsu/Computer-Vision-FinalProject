@@ -26,9 +26,9 @@ from util import (
 DATASET_ROOT = Path("./data/synth_dataset")
 PART = "part4"
 
-NUM_TRAIN = 10
-NUM_TEST = 10
-NUM_VAL = 10
+NUM_TRAIN = 1000
+NUM_TEST = 1000
+NUM_VAL = 1000
 
 W, H = 640, 160
 ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")

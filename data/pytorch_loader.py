@@ -9,12 +9,7 @@ from PIL import Image
 import torch
 from torch.utils.data import Dataset, DataLoader, ConcatDataset
 
-# util.py must define:
-#   load_labels(Path) -> List[Dict[str, Any]]
-#   resolve_image_path(images_dir: Path, image_id: str) -> Path
-#   labels_path(root: Path, part: str, split: str) -> Path
-#   images_dir(root: Path, part: str, split: str) -> Path
-from util import load_labels, resolve_image_path, labels_path, images_dir
+from data.util import images_dir, labels_path, load_labels, resolve_image_path
 
 
 # =========================

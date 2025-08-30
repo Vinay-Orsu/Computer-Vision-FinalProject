@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import os
 import time
+import warnings
 from dataclasses import dataclass
 from typing import Optional, Tuple, Dict
 
 import torch
 from torch import nn
-from torch.cuda.amp import GradScaler, autocast
 from torch.optim.lr_scheduler import LRScheduler
 
 from data.pytorch_loader import load_train_loaders, load_val_loaders
@@ -16,6 +16,14 @@ from model import lr_schedulers
 from model.main_model import MainModel
 from model.rlion_optimizer import RLion
 from model.torch_util import count_parameters
+
+# Suppress specific noisy upstream warnings (Transformer nested tensor)
+warnings.filterwarnings(
+    "ignore",
+    message=".*enable_nested_tensor is True, but self.use_nested_tensor is False.*",
+    category=UserWarning,
+    module="torch.nn.modules.transformer",
+)
 
 # =========================
 # Hardcoded training config
@@ -46,7 +54,7 @@ class TrainConfig:
 
     # logging and checkpoints
     log_interval: int = 50
-    ckpt_dir: str = "checkpoints"
+    ckpt_dir: str = "../checkpoints"
     resume_path: Optional[str] = None
 
 
@@ -146,7 +154,7 @@ class Trainer:
         )
 
         self.scheduler = _build_scheduler(self.optimizer, steps_per_epoch=len(self.train_loader), cfg=cfg)
-        self.scaler = GradScaler() if cfg.amp else None
+        self.scaler = (torch.amp.GradScaler("cuda") if (cfg.amp and self.device.type == "cuda") else None)
 
         # Step and optional resume
         self.step = 0
@@ -157,44 +165,89 @@ class Trainer:
             except Exception as e:
                 print(f"Failed to load checkpoint: {e}")
 
-    def _train_one_epoch(self) -> None:
+    def _train_one_epoch(self, epoch_idx: int) -> None:
         self.model.train()
-        for batch in self.train_loader:
+        running_loss = 0.0
+        batch_count = 0
+        num_batches = len(self.train_loader)
+        epoch_start = time.time()
+        last_log_time = epoch_start
+
+        print(f"Epoch {epoch_idx + 1}/{self.cfg.epochs} - batches: {num_batches}")
+
+        for bidx, batch in enumerate(self.train_loader, start=1):
             # Your collate returns a dict
             images = batch["images"].to(self.device)                # [N, C, H, W]
             targets = batch["targets"].to(self.device)              # [sum(T_i,)]
             target_lengths = batch["target_lengths"].to(self.device)  # [N]
             input_lengths = batch["input_lengths"].to(self.device)    # [N]
+            batch_size = images.size(0)
 
             self.optimizer.zero_grad(set_to_none=True)
 
             if self.cfg.amp:
-                assert self.scaler is not None
-                with autocast():
+                # Autocast for the current device; GradScaler only on CUDA
+                device_type = "cuda" if self.device.type == "cuda" else "cpu"
+                assert self.scaler is not None or device_type != "cuda"
+                scale_before = self.scaler.get_scale() if self.scaler is not None else None
+                with torch.amp.autocast(device_type):
                     # Use the model's training step function that expects a tuple
                     loss = self.model.ctc_step((images, targets, target_lengths, input_lengths))
-                self.scaler.scale(loss).backward()
-                if self.cfg.grad_clip and self.cfg.grad_clip > 0:
-                    self.scaler.unscale_(self.optimizer)
-                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
-                self.scaler.step(self.optimizer)
-                self.scaler.update()
+                if self.scaler is not None:
+                    self.scaler.scale(loss).backward()
+                    if self.cfg.grad_clip and self.cfg.grad_clip > 0:
+                        self.scaler.unscale_(self.optimizer)
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
+                    self.scaler.step(self.optimizer)
+                    self.scaler.update()
+                    # Only step LR scheduler if optimizer actually stepped (avoid PyTorch warning)
+                    scale_after = self.scaler.get_scale()
+                    overflowed = scale_after < scale_before  # decreased scale => step was skipped due to inf/nan
+                    did_step = not overflowed
+                else:
+                    # CPU autocast path: no scaler, regular backward
+                    loss.backward()
+                    if self.cfg.grad_clip and self.cfg.grad_clip > 0:
+                        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
+                    self.optimizer.step()
+                    did_step = True
             else:
                 loss = self.model.ctc_step((images, targets, target_lengths, input_lengths))
                 loss.backward()
                 if self.cfg.grad_clip and self.cfg.grad_clip > 0:
                     torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
                 self.optimizer.step()
+                did_step = True
 
             self.step += 1
-            if self.scheduler is not None:
+            if self.scheduler is not None and did_step:
                 self.scheduler.step()
 
-            if self.step % self.cfg.log_interval == 0:
-                lr = self.optimizer.param_groups[0]["lr"]
-                print(f"step {self.step}  loss {loss.item():.4f}  lr {lr:.6g}")
+            # Running stats for better logging
+            batch_loss = loss.item()
+            running_loss += batch_loss * batch_size
+            batch_count += batch_size
 
-    @torch.no_grad()
+            if self.step % self.cfg.log_interval == 0 or bidx == num_batches:
+                now = time.time()
+                elapsed = now - last_log_time
+                last_log_time = now
+                lr = self.optimizer.param_groups[0]["lr"]
+                avg_loss = running_loss / max(1, batch_count)
+                it_per_sec = (self.cfg.log_interval * 1.0) / max(1e-6, elapsed) if self.step % self.cfg.log_interval == 0 else (bidx / max(1e-6, now - epoch_start))
+                img_per_sec = it_per_sec * batch_size
+                progress = f"{bidx}/{num_batches} ({100.0 * bidx / max(1, num_batches):.1f}%)"
+                # ETA based on epoch progress
+                epoch_elapsed = now - epoch_start
+                remaining_batches = num_batches - bidx
+                eta_sec = (epoch_elapsed / max(1, bidx)) * remaining_batches
+                print(
+                    f"[epoch {epoch_idx + 1}] {progress}  "
+                    f"step {self.step}  loss {batch_loss:.4f}  avg {avg_loss:.4f}  "
+                    f"lr {lr:.6g}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s"
+                )
+
+    @torch.inference_mode()
     def evaluate(self) -> float:
         self.model.eval()
         total_loss = 0.0
@@ -220,7 +273,7 @@ class Trainer:
     def fit(self) -> None:
         for epoch in range(self.cfg.epochs):
             t0 = time.time()
-            self._train_one_epoch()
+            self._train_one_epoch(epoch)
             val_loss = self.evaluate()
             dt = time.time() - t0
             print(f"epoch {epoch + 1}/{self.cfg.epochs}  val_loss {val_loss:.4f}  time {dt:.1f}s")
