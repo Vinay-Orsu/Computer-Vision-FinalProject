@@ -48,9 +48,6 @@ class TrainConfig:
     lr_backbone: float = 3e-4
     lr_head: float = 1e-3
 
-    # legacy single-lr field kept for backward compatibility, not used when param groups are built
-    lr: float = 5e-5
-
     weight_decay: float = 1e-4
     alpha: float = 50.0
     betas: Tuple[float, float] = (0.9, 0.999)
@@ -140,14 +137,7 @@ class Trainer:
             raise RuntimeError("No validation data loader available. Check dataset roots and content.")
 
         # Model
-        self.model = MainModel(
-            lr=cfg.lr,  # retained but unused for per-group setup
-            total_epochs=cfg.epochs,
-            warmup_epochs=cfg.warmup_epochs,
-            weight_decay=cfg.weight_decay,
-            alpha=cfg.alpha,
-            betas=cfg.betas,
-        ).to(self.device)
+        self.model = MainModel().to(self.device)
 
         if cfg.compile and hasattr(torch, "compile"):
             self.model = torch.compile(self.model)  # type: ignore[attr-defined]

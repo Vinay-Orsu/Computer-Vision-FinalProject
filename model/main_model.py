@@ -27,13 +27,7 @@ class MainModel(nn.Module):
 
     def __init__(
         self,
-        lr: float = 5e-5,
         vocabulary: Optional[List[str]] = None,
-        total_epochs: int = 500,
-        warmup_epochs: int = 5,
-        weight_decay: float = 0.025,
-        alpha: float = 50.0,
-        betas: Tuple[float, float] = (0.9, 0.999),
         blank_index: Optional[int] = None,
     ) -> None:
         super().__init__()
@@ -57,14 +51,6 @@ class MainModel(nn.Module):
 
         # Loss
         self.ctc_loss = nn.CTCLoss(blank=self.blank_index, zero_infinity=True)
-
-        # Optim config that will be consumed by the trainer
-        self.lr = lr
-        self.total_epochs = int(total_epochs)
-        self.warmup_epochs = int(warmup_epochs)
-        self.weight_decay = float(weight_decay)
-        self.alpha = float(alpha)
-        self.betas = tuple(betas)
 
     # -------------------------
     # Forward and helpers
