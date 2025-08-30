@@ -50,7 +50,7 @@ class EvalConfig:
     seed: int = 123
 
     # model / runtime
-    ckpt: str = "../checkpoints/model_step26250.pt"
+    ckpt: str = "../checkpoints/model_step37500.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto

@@ -11,6 +11,11 @@ import torch
 from torch import nn
 from torch.optim.lr_scheduler import LRScheduler
 
+# New imports for distributed and sampling
+import torch.distributed as dist
+from torch.utils.data import DataLoader
+from torch.utils.data.distributed import DistributedSampler
+
 from data.pytorch_loader import load_train_loaders, load_val_loaders
 from model import lr_schedulers
 from model.main_model import MainModel
@@ -41,8 +46,8 @@ class TrainConfig:
     seed: int = 123
 
     # optimization
-    epochs: int = 10
-    warmup_epochs: int = 1
+    epochs: int = 50
+    warmup_epochs: int = 5
 
     # independent learning rates
     lr_backbone: float = 3e-4
@@ -59,7 +64,7 @@ class TrainConfig:
     # logging and checkpoints
     log_interval: int = 10
     ckpt_dir: str = "../checkpoints"
-    resume_path: Optional[str] = None
+    resume_path: Optional[str] = "../checkpoints/model_step45000.pt"
 
 
 CFG = TrainConfig()
@@ -96,12 +101,45 @@ def _build_scheduler(optimizer: torch.optim.Optimizer, steps_per_epoch: int, cfg
     )
 
 
+def _dist_is_initialized() -> bool:
+    return dist.is_available() and dist.is_initialized()
+
+
+def _get_rank() -> int:
+    return dist.get_rank() if _dist_is_initialized() else 0
+
+
+def _is_main_process() -> bool:
+    return _get_rank() == 0
+
+
+def _seed_everything(seed: int) -> None:
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    # Leave numpy and random to your data code if needed
+
+
 # =========================
 # Trainer
 # =========================
 class Trainer:
     def __init__(self, cfg: TrainConfig = CFG) -> None:
         self.cfg = cfg
+
+        # Distributed init
+        self.distributed = False
+        world_size_env = int(os.environ.get("WORLD_SIZE", "1"))
+        if world_size_env > 1:
+            # Use env:// rendezvous with torchrun or Slurm torch.distributed launcher
+            dist.init_process_group(backend="nccl", timeout=torch.timedelta(hours=2))
+            self.distributed = True
+            self.local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+            torch.cuda.set_device(self.local_rank)
+        else:
+            self.local_rank = 0
+
+        _seed_everything(cfg.seed)
+
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         # Build loaders from your helper
@@ -127,34 +165,92 @@ class Trainer:
         )
 
         # Prefer concatenated loaders if both sources exist
-        self.train_loader = train_loaders.get("both_concat") or train_loaders.get("provided_p2") or train_loaders.get("synthetic_p4")
-        self.val_loader = val_loaders.get("both_concat") or val_loaders.get("provided_p2") or val_loaders.get("synthetic_p4")
+        base_train_loader = (
+            train_loaders.get("both_concat")
+            or train_loaders.get("provided_p2")
+            or train_loaders.get("synthetic_p4")
+        )
+        base_val_loader = (
+            val_loaders.get("both_concat")
+            or val_loaders.get("provided_p2")
+            or val_loaders.get("synthetic_p4")
+        )
 
-        if self.train_loader is None:
+        if base_train_loader is None:
             raise RuntimeError("No training data loader available. Check dataset roots and content.")
 
-        if self.val_loader is None:
+        if base_val_loader is None:
             raise RuntimeError("No validation data loader available. Check dataset roots and content.")
 
+        # Wrap with DistributedSampler when distributed
+        if self.distributed:
+            train_sampler = DistributedSampler(base_train_loader.dataset, shuffle=True, drop_last=False)
+            val_sampler = DistributedSampler(base_val_loader.dataset, shuffle=False, drop_last=False)
+        else:
+            train_sampler = None
+            val_sampler = None
+
+        # Rebuild loaders to attach sampler while keeping original settings
+        # Keep collate_fn if your helpers defined a custom one
+        train_collate = getattr(base_train_loader, "collate_fn", None)
+        val_collate = getattr(base_val_loader, "collate_fn", None)
+
+        self.train_loader = DataLoader(
+            base_train_loader.dataset,
+            batch_size=cfg.batch_size,
+            sampler=train_sampler,
+            shuffle=(train_sampler is None and getattr(base_train_loader, "shuffle", False)),
+            num_workers=cfg.num_workers,
+            pin_memory=cfg.pin_memory,
+            drop_last=False,
+            collate_fn=train_collate,
+            persistent_workers=getattr(base_train_loader, "persistent_workers", False),
+        )
+        self.val_loader = DataLoader(
+            base_val_loader.dataset,
+            batch_size=cfg.batch_size,
+            sampler=val_sampler,
+            shuffle=False,
+            num_workers=cfg.num_workers,
+            pin_memory=cfg.pin_memory,
+            drop_last=False,
+            collate_fn=val_collate,
+            persistent_workers=getattr(base_val_loader, "persistent_workers", False),
+        )
+
         # Model
-        self.model = MainModel().to(self.device)
+        raw_model = MainModel().to(self.device)
 
-        if cfg.compile and hasattr(torch, "compile"):
-            self.model = torch.compile(self.model)  # type: ignore[attr-defined]
+        # torch.compile can be finicky with DDP on some clusters
+        if cfg.compile and hasattr(torch, "compile") and not self.distributed:
+            raw_model = torch.compile(raw_model, mode="reduce-overhead", fullgraph=True)
 
-        print(f"Trainable params: {count_parameters(self.model):,}")
+        if self.distributed:
+            self.model = torch.nn.parallel.DistributedDataParallel(
+                raw_model,
+                device_ids=[self.local_rank],
+                output_device=self.local_rank,
+                find_unused_parameters=False,
+            )
+            self.model_without_ddp = self.model.module
+        else:
+            self.model = raw_model
+            self.model_without_ddp = raw_model
+
+        if _is_main_process():
+            print(f"Trainable params: {count_parameters(self.model_without_ddp):,}")
 
         # Optimizer with two param groups: backbone and head
         param_groups = [
             {
-                "params": self.model.backbone.parameters(),
+                "params": self.model_without_ddp.backbone.parameters(),
                 "lr": cfg.lr_backbone,
                 "weight_decay": cfg.weight_decay,
                 "alpha": cfg.alpha,
                 "betas": cfg.betas,
             },
             {
-                "params": self.model.head.parameters(),
+                "params": self.model_without_ddp.head.parameters(),
                 "lr": cfg.lr_head,
                 "weight_decay": cfg.weight_decay,
                 "alpha": cfg.alpha,
@@ -171,12 +267,22 @@ class Trainer:
         self.step = 0
         if cfg.resume_path:
             try:
-                self.step = _load_checkpoint(cfg.resume_path, self.model, self.optimizer)
-                print(f"Resumed from {cfg.resume_path} at step {self.step}")
+                self.step = _load_checkpoint(cfg.resume_path, self.model_without_ddp, self.optimizer)
+                if _is_main_process():
+                    print(f"Resumed from {cfg.resume_path} at step {self.step}")
             except Exception as e:
-                print(f"Failed to load checkpoint: {e}")
+                if _is_main_process():
+                    print(f"Failed to load checkpoint: {e}")
+
+        if self.distributed:
+            # Keep ranks in sync after potential resume
+            dist.barrier()
 
     def _train_one_epoch(self, epoch_idx: int) -> None:
+        # For shuffling to differ across epochs in distributed mode
+        if self.distributed and isinstance(self.train_loader.sampler, DistributedSampler):
+            self.train_loader.sampler.set_epoch(epoch_idx)
+
         self.model.train()
         running_loss = 0.0
         batch_count = 0
@@ -184,7 +290,8 @@ class Trainer:
         epoch_start = time.time()
         last_log_time = epoch_start
 
-        print(f"Epoch {epoch_idx + 1}/{self.cfg.epochs} - batches: {num_batches}")
+        if _is_main_process():
+            print(f"Epoch {epoch_idx + 1}/{self.cfg.epochs} - batches: {num_batches}")
 
         for bidx, batch in enumerate(self.train_loader, start=1):
             # Your collate returns a dict
@@ -194,7 +301,7 @@ class Trainer:
             input_lengths = batch["input_lengths"].to(self.device)    # [N]
             batch_size = images.size(0)
 
-            assert targets.min().item() >= 0 and targets.max().item() < self.model.vocab_size
+            assert targets.min().item() >= 0 and targets.max().item() < self.model_without_ddp.vocab_size
             assert target_lengths.sum().item() == targets.numel()
             assert (target_lengths > 0).all()
 
@@ -203,18 +310,24 @@ class Trainer:
             if self.cfg.amp:
                 device_type = "cuda" if self.device.type == "cuda" else "cpu"
                 assert self.scaler is not None or device_type != "cuda"
+
                 scale_before = self.scaler.get_scale() if self.scaler is not None else None
-                with torch.amp.autocast(device_type):
-                    loss = self.model.ctc_step((images, targets, target_lengths, input_lengths))
+
+                dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8 else torch.float16
+                with torch.amp.autocast(device_type=device_type, dtype=dtype):
+                    loss = self.model_without_ddp.ctc_step((images, targets, target_lengths, input_lengths))
+
                 if self.scaler is not None:
                     self.scaler.scale(loss).backward()
+
                     if self.cfg.grad_clip and self.cfg.grad_clip > 0:
                         self.scaler.unscale_(self.optimizer)
                         torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
+
                     self.scaler.step(self.optimizer)
                     self.scaler.update()
                     scale_after = self.scaler.get_scale()
-                    overflowed = scale_after < scale_before
+                    overflowed = scale_after < scale_before if scale_before is not None else False
                     did_step = not overflowed
                 else:
                     loss.backward()
@@ -223,7 +336,7 @@ class Trainer:
                     self.optimizer.step()
                     did_step = True
             else:
-                loss = self.model.ctc_step((images, targets, target_lengths, input_lengths))
+                loss = self.model_without_ddp.ctc_step((images, targets, target_lengths, input_lengths))
                 loss.backward()
                 if self.cfg.grad_clip and self.cfg.grad_clip > 0:
                     torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
@@ -239,7 +352,7 @@ class Trainer:
             running_loss += batch_loss * batch_size
             batch_count += batch_size
 
-            if self.step % self.cfg.log_interval == 0 or bidx == num_batches:
+            if _is_main_process() and (self.step % self.cfg.log_interval == 0 or bidx == num_batches):
                 now = time.time()
                 elapsed = now - last_log_time
                 last_log_time = now
@@ -255,25 +368,20 @@ class Trainer:
                 eta_sec = (epoch_elapsed / max(1, bidx)) * remaining_batches
 
                 with torch.no_grad():
-                    feats = self.model.backbone(images)
+                    feats = self.model_without_ddp.backbone(images)
                     t = feats.shape[-1]
                     max_l = int(target_lengths.max())
-
-                with torch.no_grad():
-                    logits_dbg, feat_len_dbg = self.model.logits_and_lengths(images, input_lengths)
+                    logits_dbg, feat_len_dbg = self.model_without_ddp.logits_and_lengths(images, input_lengths)
                     probs_dbg = logits_dbg.softmax(dim=-1)
-                    mean_p_blank = probs_dbg[..., self.model.blank_index].mean().item()
-
-                    # Check that provided lengths match feature width
-                    Wp = logits_dbg.size(1)  # sequence length used by head
-                    # if your dataloader gave original pixel widths, expect approx ceil(width/8); if it gave feature lengths expect equality
-                    ratio = (feat_len_dbg.float() / Wp).mean().item()
+                    mean_p_blank = probs_dbg[..., self.model_without_ddp.blank_index].mean().item()
+                    w_p = logits_dbg.size(1)
+                    ratio = (feat_len_dbg.float() / w_p).mean().item()
 
                 print(
                     f"[epoch {epoch_idx + 1}] {progress}  "
                     f"step {self.step}  loss {batch_loss:.4f}  avg {avg_loss:.4f}  "
                     f"lr(backbone/head) {lr_str}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s  "
-                    f"Blanks: p_blank={mean_p_blank:.3f}  Wp={Wp}  mean(feat_len/Wp)={ratio:.3f}  "
+                    f"Blanks: p_blank={mean_p_blank:.3f}  Wp={w_p}  mean(feat_len/Wp)={ratio:.3f}  "
                     f"Windows: T={t} with max_l={max_l}. Too small: {t < max(2*max_l, max_l + 4)}  "
                 )
 
@@ -284,18 +392,23 @@ class Trainer:
         total_count = 0
 
         for batch in self.val_loader:
-            images = batch["images"].to(self.device)
-            targets = batch["targets"].to(self.device)
-            target_lengths = batch["target_lengths"].to(self.device)
-            input_lengths = batch["input_lengths"].to(self.device)
+            images = batch["images"].to(self.device, non_blocking=True).to(memory_format=torch.channels_last)
+            targets = batch["targets"].to(self.device, non_blocking=True)
+            target_lengths = batch["target_lengths"].to(self.device, non_blocking=True)
+            input_lengths = batch["input_lengths"].to(self.device, non_blocking=True)
 
-            logits, model_input_lengths = self.model.logits_and_lengths(images, input_lengths)  # type: ignore[arg-type]
+            logits, model_input_lengths = self.model_without_ddp.logits_and_lengths(images, input_lengths)  # type: ignore[arg-type]
             log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # [T, N, V]
-            loss = self.model.ctc_loss(log_probs.float(), targets, model_input_lengths, target_lengths)
+            loss = self.model_without_ddp.ctc_loss(log_probs.float(), targets, model_input_lengths, target_lengths)
 
             batch_size = images.size(0)
             total_loss += loss.item() * batch_size
             total_count += batch_size
+
+        if self.distributed:
+            t = torch.tensor([total_loss, total_count], dtype=torch.float64, device=self.device)
+            dist.all_reduce(t, op=dist.ReduceOp.SUM)
+            total_loss, total_count = t[0].item(), int(t[1].item())
 
         return total_loss / max(1, total_count)
 
@@ -305,12 +418,22 @@ class Trainer:
             self._train_one_epoch(epoch)
             val_loss = self.evaluate()
             dt = time.time() - t0
-            print(f"epoch {epoch + 1}/{self.cfg.epochs}  val_loss {val_loss:.4f}  time {dt:.1f}s")
-
-            ckpt_path = os.path.join(self.cfg.ckpt_dir, f"model_step{self.step}.pt")
-            _save_checkpoint(self.model, self.optimizer, self.step, ckpt_path)
+            if _is_main_process():
+                print(f"epoch {epoch + 1}/{self.cfg.epochs}  val_loss {val_loss:.4f}  time {dt:.1f}s")
+                ckpt_path = os.path.join(self.cfg.ckpt_dir, f"model_step{self.step}.pt")
+                _save_checkpoint(self.model_without_ddp, self.optimizer, self.step, ckpt_path)
+        if self.distributed:
+            dist.barrier()
 
 
 if __name__ == "__main__":
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    torch.set_float32_matmul_precision("medium")
+
     trainer = Trainer(CFG)
     trainer.fit()
+
+    # Optional cleanup
+    if dist.is_available() and dist.is_initialized():
+        dist.destroy_process_group()
