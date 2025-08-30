@@ -1,0 +1,13 @@
+#!/bin/bash -l
+#SBATCH --job-name=cv_1_gpu     # Name of Job
+#SBATCH --output=results_%A.out # File where outputs/errors will be saved
+#SBATCH --time=12:00:00         # Time limit (hh:mm:ss)
+#SBATCH --ntasks=1              # Number of tasks
+#SBATCH --gres=gpu:a400:1       # Request 1 GPU
+#SBATCH --nodes=1               # Request 1 node
+
+module purge
+module load python # load preinstalled python module (includes conda) 
+conda activate cv # activate environment
+
+python -m model.training
