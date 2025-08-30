@@ -78,7 +78,7 @@ Contains project proposal PDFs from team members.
 ## References
 
 - RLion Optimizer: [`model/rlion_optimizer.py`](model/rlion_optimizer.py)
-- Triplet Attention: [`model/triplet_attention.py`](model/triplet_attention.py)
+- Triplet Attention: [`model/triplet_attention.py`](model/modules/triplet_attention.py)
 - Backbone & Modules: [`model/modules/`](model/modules/)
 - Data Utilities: [`data/util.py`](data/util.py), [`data/loader.py`](data/loader.py), [`data/generator.py`](data/generator.py)
 

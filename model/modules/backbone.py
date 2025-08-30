@@ -2,7 +2,7 @@ import torch
 
 from model.modules.residual_convolution import ResidualConv
 from model.modules.residual_deformable_convolution import ResidualDeformableConvolutionModule
-from model.triplet_attention import TripletAttention
+from model.modules.triplet_attention import TripletAttention
 
 
 class Backbone(torch.nn.Module):
