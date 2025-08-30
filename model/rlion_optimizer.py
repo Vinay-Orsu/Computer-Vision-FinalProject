@@ -129,6 +129,5 @@ class RLion(Optimizer):
         return (
             f"{self.__class__.__name__}"
             f"(lr={d['lr']}, betas=({d['betas'][0]}, {d['betas'][1]}), "
-            f"alpha={d['alpha']}, weight_decay={d['weight_decay']}, "
-            f"bias_correction={d['bias_correction']})"
+            f"alpha={d['alpha']}, weight_decay={d['weight_decay']}"
         )
