@@ -238,8 +238,8 @@ def _safe_len(ds):
 # =========================
 def load_train_loaders(
     *,
-    provided_root: str = "cv_dataset",
-    synth_root: str = "data/synth_dataset",
+    provided_root: str = "./data/cv_dataset",
+    synth_root: str = "./data/synth_dataset",
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
@@ -275,8 +275,8 @@ def load_train_loaders(
 # =========================
 def load_val_loaders(
     *,
-    provided_root: str = "cv_dataset",
-    synth_root: str = "data/synth_dataset",
+    provided_root: str = "./data/cv_dataset",
+    synth_root: str = "./data/synth_dataset",
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
@@ -312,8 +312,7 @@ def load_val_loaders(
 # =========================
 def load_test_loaders_labeled(
     *,
-    provided_root: str = "cv_dataset",   # kept for signature consistency
-    synth_root: str = "data/synth_dataset",
+    synth_root: str = "./data/synth_dataset",
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
@@ -338,7 +337,7 @@ def load_test_loaders_labeled(
 # =========================
 def load_test_loaders_unlabeled_provided(
     *,
-    provided_root: str = "cv_dataset",
+    provided_root: str = "./data/cv_dataset",
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,

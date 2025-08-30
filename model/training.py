@@ -23,8 +23,8 @@ from model.torch_util import count_parameters
 @dataclass(frozen=True)
 class TrainConfig:
     # data
-    provided_root: str = "cv_dataset"
-    synth_root: str = "data/synth_dataset"
+    provided_root: str = "../data/data/cv_dataset"
+    synth_root: str = "../data/data/synth_dataset"
     batch_size: int = 64
     num_workers: int = 8
     pin_memory: bool = True
@@ -229,6 +229,6 @@ class Trainer:
             _save_checkpoint(self.model, self.optimizer, self.step, ckpt_path)
 
 
-def main():
+if __name__ == "__main__":
     trainer = Trainer(CFG)
     trainer.fit()
