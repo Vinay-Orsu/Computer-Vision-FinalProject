@@ -49,7 +49,7 @@ class TrainConfig:
     betas: Tuple[float, float] = (0.9, 0.999)
     grad_clip: float = 1.0
     amp: bool = True
-    compile: bool = False
+    compile: bool = True
     min_lr_ratio: float = 0.1
 
     # logging and checkpoints
