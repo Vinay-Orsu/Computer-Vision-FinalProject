@@ -332,10 +332,7 @@ class CircleDistractors(Transform):
                 random.randint(0, 255),
                 random.randint(80, 160),
             )
-            if random.random() < 0.5:
-                d.ellipse(bbox, outline=col, width=random.randint(1, 3))
-            else:
-                d.ellipse(bbox, fill=col)
+            d.ellipse(bbox, fill=col)
         img_rgba.alpha_composite(overlay)
         return img_rgba
 
