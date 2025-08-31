@@ -58,7 +58,7 @@ class EvalConfig:
     # 225000: 44.71%, 0.5977
     # 228750: 44.64%, 0.5969
     # 232500: 45.97%, 0.5879
-    ckpt: str = "../checkpoints/model_step228750.pt"
+    ckpt: str = "../checkpoints/model_step232500.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto
@@ -85,31 +85,70 @@ def _load_checkpoint(path: str, model: nn.Module) -> None:
     model.load_state_dict(state, strict=True)
 
 
-def _ctc_greedy_decode(logits: torch.Tensor, input_lengths: torch.Tensor, blank: int) -> List[List[int]]:
+def ctc_greedy_decode_to_str(
+    logits: torch.Tensor,
+    input_lengths: Optional[torch.Tensor],
+    blank: int,
+    vocab: str,
+) -> List[str]:
     """
-    logits: [N, T, V]
-    input_lengths: [N]
-    returns list of index sequences (after collapse & blank removal)
+    Greedy CTC decode + string mapping in one step.
+
+    Args:
+        logits: [N, T, V]
+        input_lengths: [N] or None. If None, full T is used for all.
+        blank: index of the CTC blank symbol
+        vocab: string where vocab[i] is the character for index i
+
+    Returns:
+        List[str] of length N with collapsed, blank-removed transcripts.
     """
     with torch.no_grad():
-        probs = logits.argmax(dim=-1)  # [N, T]
-        decoded: List[List[int]] = []
-        for i in range(probs.size(0)):
-            T = int(input_lengths[i].item()) if input_lengths is not None else probs.size(1)
-            seq = []
-            prev = None
-            for t in range(min(T, probs.size(1))):
-                p = int(probs[i, t].item())
-                if p != blank and p != prev:
-                    seq.append(p)
-                prev = p
-            decoded.append(seq)
-        return decoded
+        # Argmax over vocabulary -> [N, T]
+        probs = logits.argmax(dim=-1)  # same device as logits
+        N, T = probs.shape
+        device = probs.device
 
+        # Effective lengths per sequence, clamped to T
+        if input_lengths is None:
+            eff_len = torch.full((N,), T, dtype=torch.long, device=device)
+        else:
+            eff_len = input_lengths.to(device=device, dtype=torch.long).clamp_max(T)
 
-def _idx_to_str(seq: Sequence[int], vocab: str) -> str:
-    return "".join(vocab[i] for i in seq if 0 <= i < len(vocab))
+        # Prepare an output list
+        out: List[str] = []
+        V = len(vocab)
 
+        # Process each sequence with simple, readable tensor ops
+        for i in range(N):
+            L = int(eff_len[i].item())
+            row = probs[i, :L]  # [L]
+
+            if L == 0:
+                out.append("")
+                continue
+
+            # Collapse repeats: keep positions where token changes from previous
+            # First position is always kept
+            if L > 1:
+                change = torch.empty(L, dtype=torch.bool, device=device)
+                change[0] = True
+                change[1:] = row[1:] != row[:-1]
+                collapsed = row[change]
+            else:
+                collapsed = row
+
+            # Remove blanks
+            if blank >= 0:
+                collapsed = collapsed[collapsed != blank]
+
+            # Map to string with bounds check identical to your _idx_to_str
+            # We move to CPU only for the final small list conversion.
+            idx_list = collapsed.tolist()
+            s = "".join(vocab[j] for j in idx_list if 0 <= j < V)
+            out.append(s)
+
+        return out
 
 # ---------------------
 # Evaluation core
@@ -193,8 +232,7 @@ def evaluate(cfg: EvalConfig) -> None:
             total_items += N
 
             # Greedy decode and compute string-level metrics
-            decoded_idx = _ctc_greedy_decode(logits, model_input_lengths, blank=blank_index)
-            preds = [_idx_to_str(seq, vocab) for seq in decoded_idx]
+            preds = ctc_greedy_decode_to_str(logits, model_input_lengths, blank=blank_index, vocab=vocab)
 
             for pred, gt in zip(preds, texts):
                 if pred == gt:
