@@ -243,7 +243,6 @@ class Trainer:
         else:
             self.model = raw_model
             self.model_without_ddp = raw_model
-        self.model_without_ddp = self.model_without_ddp.to(memory_format=torch.channels_last)
 
         if _is_main_process():
             print(f"Trainable params: {count_parameters(self.model_without_ddp):,}")
@@ -493,7 +492,7 @@ class Trainer:
         return str(tgt_ids)
 
 
-if __name__ == "__main__":    
+if __name__ == "__main__":
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     torch.set_float32_matmul_precision("medium")
