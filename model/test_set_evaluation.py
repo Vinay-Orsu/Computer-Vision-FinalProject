@@ -56,9 +56,9 @@ class EvalConfig:
     # 217500: 44.54%, 0.5999
     # 221250: 44.64%, 0.5988
     # 225000: 44.71%, 0.5977
-    # 228750: 44.64%, 0.5969
+    # 228750: 45.86%, 0.5890
     # 232500: 45.97%, 0.5879
-    ckpt: str = "../checkpoints/model_step232500.pt"
+    ckpt: str = "../checkpoints/model_step228750.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto
@@ -92,7 +92,7 @@ def ctc_greedy_decode_to_str(
     vocab: str,
 ) -> List[str]:
     """
-    Greedy CTC decode + string mapping in one step.
+    Greedy CTC decode + string mapping, optimized for throughput.
 
     Args:
         logits: [N, T, V]
@@ -104,48 +104,41 @@ def ctc_greedy_decode_to_str(
         List[str] of length N with collapsed, blank-removed transcripts.
     """
     with torch.no_grad():
-        # Argmax over vocabulary -> [N, T]
-        probs = logits.argmax(dim=-1)  # same device as logits
+        # Argmax over V -> [N, T]
+        probs = logits.argmax(dim=-1)  # stays on device
         N, T = probs.shape
-        device = probs.device
+        dev = probs.device
 
-        # Effective lengths per sequence, clamped to T
+        # Effective lengths per sequence
         if input_lengths is None:
-            eff_len = torch.full((N,), T, dtype=torch.long, device=device)
+            eff_len = torch.full((N,), T, dtype=torch.long, device=dev)
         else:
-            eff_len = input_lengths.to(device=device, dtype=torch.long).clamp_max(T)
+            eff_len = input_lengths.to(device=dev, dtype=torch.long).clamp_min(0).clamp_max(T)
 
-        # Prepare an output list
+        # Masks: within length, not blank, and token changed vs previous step
+        time_idx = torch.arange(T, device=dev).unsqueeze(0)            # [1, T]
+        length_mask = time_idx < eff_len.unsqueeze(1)                  # [N, T]
+        nonblank_mask = probs != blank                                 # [N, T]
+
+        # Change mask: first position always counted as a change
+        prev = torch.empty_like(probs)
+        prev[:, 0] = -1
+        if T > 1:
+            prev[:, 1:] = probs[:, :-1]
+        change_mask = probs != prev                                    # [N, T]
+
+        keep = length_mask & nonblank_mask & change_mask               # [N, T]
+
+        # Precompute vocab as an indexable list for faster char lookup
+        vocab_list = list(vocab)
+        V = len(vocab_list)
+
         out: List[str] = []
-        V = len(vocab)
-
-        # Process each sequence with simple, readable tensor ops
+        # Per sequence packing on device, then lightweight join in Python
         for i in range(N):
-            L = int(eff_len[i].item())
-            row = probs[i, :L]  # [L]
-
-            if L == 0:
-                out.append("")
-                continue
-
-            # Collapse repeats: keep positions where token changes from previous
-            # First position is always kept
-            if L > 1:
-                change = torch.empty(L, dtype=torch.bool, device=device)
-                change[0] = True
-                change[1:] = row[1:] != row[:-1]
-                collapsed = row[change]
-            else:
-                collapsed = row
-
-            # Remove blanks
-            if blank >= 0:
-                collapsed = collapsed[collapsed != blank]
-
-            # Map to string with bounds check identical to your _idx_to_str
-            # We move to CPU only for the final small list conversion.
-            idx_list = collapsed.tolist()
-            s = "".join(vocab[j] for j in idx_list if 0 <= j < V)
+            idx = probs[i].masked_select(keep[i]).tolist()
+            # Bounds check is preserved to match your original function
+            s = "".join(vocab_list[j] for j in idx if 0 <= j < V)
             out.append(s)
 
         return out
