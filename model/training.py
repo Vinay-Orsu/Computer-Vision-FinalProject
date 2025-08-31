@@ -403,55 +403,6 @@ class Trainer:
         if self.distributed:
             dist.barrier()
 
-    # DEBUG
-
-    def _ctc_greedy_text(self, logits_row: torch.Tensor, valid_len: int) -> str:
-        """
-        logits_row: [W, V] for a single sample
-        valid_len: number of valid time steps from logits_and_lengths
-        Returns a human readable prediction if possible, else the list of ids.
-        """
-        blank = int(getattr(self.model_without_ddp, "blank_index", 0))
-        # Argmax per frame
-        pred_ids = logits_row[:valid_len].argmax(dim=-1).tolist()
-        # CTC collapse
-        collapsed = []
-        prev = None
-        for idx in pred_ids:
-            if idx != prev and idx != blank:
-                collapsed.append(idx)
-            prev = idx
-
-        # Try to turn ids into text if the model exposes a decoder or mapping
-        decode_fn = getattr(self.model_without_ddp, "decode_tokens", None)
-        if callable(decode_fn):
-            try:
-                return decode_fn(collapsed)
-            except Exception:
-                pass
-
-        idx_to_token = getattr(self.model_without_ddp, "idx_to_token", None)
-        if idx_to_token is not None:
-            try:
-                return "".join(idx_to_token[i] for i in collapsed)
-            except Exception:
-                pass
-
-        # Fallback to raw ids
-        return str(collapsed)
-
-    def _decode_target0(self, targets: torch.Tensor, target_lengths: torch.Tensor) -> str:
-        t0 = int(target_lengths[0].item())
-        tgt_ids = targets[:t0].tolist()
-        idx_to_token = getattr(self.model_without_ddp, "idx_to_token", None)
-        if idx_to_token is not None:
-            try:
-                return "".join(idx_to_token[i] for i in tgt_ids)
-            except Exception:
-                pass
-        return str(tgt_ids)
-
-
 if __name__ == "__main__":
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
