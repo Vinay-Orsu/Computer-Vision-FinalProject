@@ -3,10 +3,10 @@
 from __future__ import annotations
 import json
 import random
-from multiprocessing import Pool, cpu_count
-from tqdm import tqdm
 from pathlib import Path
 from typing import Dict, List
+from multiprocessing import Pool, cpu_count
+from tqdm import tqdm
 from PIL import Image
 
 from util import (
@@ -140,7 +140,7 @@ def compose_probabilistic(text_str: str, height: int, width: int):
     placements: List[Dict] = []
 
     if random.random() < P_OVERLAP:
-        # --- 1) Pre-render all glyphs with randomness preserved
+        # Pre-render all glyphs with randomness preserved
         pre = []
         for ch in text_str:
             glyph, poly = render_glyph(
@@ -161,7 +161,7 @@ def compose_probabilistic(text_str: str, height: int, width: int):
             gaps.append(random.randint(gap_min, gap_max))
         gaps.append(0)  # no gap after last glyph
 
-        # --- 2) Measure required width and compute scale if needed
+        # Measure required width and compute scale if needed
         total_width = sum(item[3] for item in pre) + sum(gaps)
         usable = width - 2 * MARGIN_PX
         scale = min(1.0, usable / max(1, total_width))
@@ -176,7 +176,7 @@ def compose_probabilistic(text_str: str, height: int, width: int):
                 pre[i] = [ch, glyph, poly, glyph.size[0], glyph.size[1]]
             gaps = [int(g * scale) for g in gaps]
 
-        # --- 3) Final placement (no x clamping necessary now)
+        # Final placement (no x clamping necessary now)
         x_cursor = MARGIN_PX
         for i, (ch, glyph, poly, gw, gh) in enumerate(pre):
             y = int((height - gh) / 2 + random.randint(-MARGIN_PX, MARGIN_PX))
