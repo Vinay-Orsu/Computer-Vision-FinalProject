@@ -1,12 +1,14 @@
 """Generate a set of synthetic training images."""
 
 from __future__ import annotations
+import os
 import json
 import random
 from pathlib import Path
 from typing import Dict, List
 from multiprocessing import Pool, cpu_count
 from tqdm import tqdm
+from dotenv import load_dotenv
 from PIL import Image
 
 from util import (
@@ -24,8 +26,10 @@ from util import (
     Jitter,
 )
 
+load_dotenv()  # take environment variables from .env.
+
 # Paths / dataset
-DATASET_ROOT = Path("./data/synth_dataset")
+DATASET_ROOT = Path(os.getenv("SYNTH_ROOT", "./data/synth_dataset"))
 PART = "part4"
 
 NUM_TRAIN = 10
