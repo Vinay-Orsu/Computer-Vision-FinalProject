@@ -229,6 +229,7 @@ class Trainer:
         else:
             self.model = raw_model
             self.model_without_ddp = raw_model
+        self.model_without_ddp = self.model_without_ddp.to(memory_format=torch.channels_last)
 
         if _is_main_process():
             print(f"Trainable params: {count_parameters(self.model_without_ddp):,}")
