@@ -31,13 +31,12 @@ import argparse
 import os
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional, Tuple
 
-import numpy as np
 import torch
 from torch import nn
 
-from data.pytorch_loader import load_test_loaders_labeled, load_val_loaders
+from data.pytorch_loader import load_val_loaders
 from model.main_model import MainModel
 
 
@@ -51,14 +50,7 @@ class EvalConfig:
     max_items: Optional[int] = None
 
     # model / runtime
-    # 210000:
-    # 213750: 44.38%, 0.6017
-    # 217500: 44.54%, 0.5999
-    # 221250: 44.64%, 0.5988
-    # 225000: 44.71%, 0.5977
-    # 228750: 45.86%, 0.5890
-    # 232500: 45.97%, 0.5879
-    ckpt: str = "../checkpoints/model_step228750.pt"
+    ckpt: str = "../checkpoints/model_step217500.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto
