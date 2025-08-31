@@ -5,7 +5,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=12:00:00
+#SBATCH --time=20:00:00
 #SBATCH --output=results_%j.out
 
 ### -------- Modules & Env --------
