@@ -49,7 +49,6 @@ class EvalConfig:
     num_workers: int = 8
     pin_memory: bool = True
     max_items: Optional[int] = None
-    seed: int = 123
 
     # model / runtime
     # 210000:
