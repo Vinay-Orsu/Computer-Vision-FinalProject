@@ -20,6 +20,7 @@ ENV/
 
 # Logs
 *.log
+*.out
 logs/
 wandb/
 mlruns/
@@ -38,6 +39,7 @@ data/synth_dataset/
 *.csv
 *.tsv
 *.parquet
+*.tar
 
 # Jupyter
 .ipynb_checkpoints/

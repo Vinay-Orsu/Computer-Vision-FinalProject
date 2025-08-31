@@ -36,8 +36,8 @@ WORKDIR="$SCRATCH/$USER/$SLURM_JOB_ID"
 mkdir -p "$WORKDIR"
 
 echo "[INFO] Staging datasets to $WORKDIR ..."
-rsync -a --delete "$SRC_PROVIDED" "$WORKDIR/"   # -> $WORKDIR/cv_dataset
-rsync -a --delete "$SRC_SYNTH"    "$WORKDIR/"   # -> $WORKDIR/synth_dataset
+rsync -ah --info=progress2 --delete --whole-file "$SRC_PROVIDED" "$WORKDIR/"
+rsync -ah --info=progress2 --delete --whole-file "$SRC_SYNTH"    "$WORKDIR/"
 
 # Point the training code to the staged copies (overrides .env in code)
 export PROVIDED_ROOT="$WORKDIR/cv_dataset"
