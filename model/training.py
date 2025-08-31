@@ -206,7 +206,7 @@ class Trainer:
             pin_memory=cfg.pin_memory,
             drop_last=False,
             collate_fn=train_collate,
-            persistent_workers=getattr(base_train_loader, "persistent_workers", False),
+            persistent_workers=getattr(base_train_loader, "persistent_workers", True),
         )
         self.val_loader = DataLoader(
             base_val_loader.dataset,
@@ -217,7 +217,7 @@ class Trainer:
             pin_memory=cfg.pin_memory,
             drop_last=False,
             collate_fn=val_collate,
-            persistent_workers=getattr(base_val_loader, "persistent_workers", False),
+            persistent_workers=getattr(base_val_loader, "persistent_workers", True),
         )
 
         # Model
@@ -238,6 +238,7 @@ class Trainer:
         else:
             self.model = raw_model
             self.model_without_ddp = raw_model
+        self.model_without_ddp = self.model_without_ddp.to(memory_format=torch.channels_last)
 
         if _is_main_process():
             print(f"Trainable params: {count_parameters(self.model_without_ddp):,}")
@@ -297,10 +298,10 @@ class Trainer:
 
         for bidx, batch in enumerate(self.train_loader, start=1):
             # Your collate returns a dict
-            images = batch["images"].to(self.device)                # [N, C, H, W]
-            targets = batch["targets"].to(self.device)              # [sum(T_i,)]
-            target_lengths = batch["target_lengths"].to(self.device)  # [N]
-            input_lengths = batch["input_lengths"].to(self.device)    # [N]
+            images = batch["images"].to(self.device, non_blocking=True).to(memory_format=torch.channels_last)                # [N, C, H, W]
+            targets = batch["targets"].to(self.device, non_blocking=True)              # [sum(T_i,)]
+            target_lengths = batch["target_lengths"].to(self.device, non_blocking=True)  # [N]
+            input_lengths = batch["input_lengths"].to(self.device, non_blocking=True)    # [N]
             batch_size = images.size(0)
 
             assert targets.min().item() >= 0 and targets.max().item() < self.model_without_ddp.vocab_size
