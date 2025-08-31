@@ -195,7 +195,6 @@ class Trainer:
             pin_memory=cfg.pin_memory,
             drop_last=False,
             collate_fn=train_collate,
-            # persistent_workers=getattr(base_train_loader, "persistent_workers", True),
             persistent_workers=True,
             prefetch_factor=4,
         )
@@ -208,7 +207,6 @@ class Trainer:
             pin_memory=cfg.pin_memory,
             drop_last=False,
             collate_fn=val_collate,
-            # persistent_workers=getattr(base_val_loader, "persistent_workers", True),
             persistent_workers=True,
             prefetch_factor=4,
         )
@@ -351,9 +349,7 @@ class Trainer:
                 now = time.time()
                 elapsed = now - last_log_time
                 last_log_time = now
-                # log both lrs
                 lrs = [pg["lr"] for pg in self.optimizer.param_groups]
-                # lr_str = " / ".join(f"{lr:.6g}" for lr in lrs)
                 avg_loss = running_loss / max(1, batch_count)
                 it_per_sec = (self.cfg.log_interval * 1.0) / max(1e-6, elapsed) if self.step % self.cfg.log_interval == 0 else (bidx / max(1e-6, now - epoch_start))
                 img_per_sec = it_per_sec * batch_size
@@ -361,30 +357,6 @@ class Trainer:
                 epoch_elapsed = now - epoch_start
                 remaining_batches = num_batches - bidx
                 eta_sec = (epoch_elapsed / max(1, bidx)) * remaining_batches
-
-                # with torch.no_grad():
-                #     feats = self.model_without_ddp.backbone(images)
-                #     t = feats.shape[-1]
-                #     max_l = int(target_lengths.max())
-                #     logits_dbg, feat_len_dbg = self.model_without_ddp.logits_and_lengths(images, input_lengths)
-                #     probs_dbg = logits_dbg.softmax(dim=-1)
-                #     mean_p_blank = probs_dbg[..., self.model_without_ddp.blank_index].mean().item()
-                #     w_p = logits_dbg.size(1)
-                #     ratio = (feat_len_dbg.float() / w_p).mean().item()
-
-                #     # NEW: show greedy prediction for the first image in the batch
-                #     pred_text_0 = self._ctc_greedy_text(logits_dbg[0], int(feat_len_dbg[0].item()))
-                #     # Optional: show target for the first sample
-                #     tgt_text_0 = self._decode_target0(targets, target_lengths)
-
-                # print(
-                #     f"[epoch {epoch_idx + 1}] {progress}  "
-                #     f"step {self.step}  loss {batch_loss:.4f}  avg {avg_loss:.4f}  "
-                #     f"lr(backbone/head) {lr_str}  {img_per_sec:.1f} img/s  eta {eta_sec:.0f}s  "
-                #     f"Blanks: p_blank={mean_p_blank:.3f}  Wp={w_p}  mean(feat_len/Wp)={ratio:.3f}  "
-                #     f"Windows: T={t} with max_l={max_l}. Too small: {t < max(2*max_l, max_l + 4)}  "
-                #     f"| pred[0]={pred_text_0}  target[0]={tgt_text_0}"
-                # )
 
                 print(f"[epoch {epoch_idx+1}] {progress} step {self.step} "
                         f"loss {batch_loss:.4f} avg {avg_loss:.4f} "
