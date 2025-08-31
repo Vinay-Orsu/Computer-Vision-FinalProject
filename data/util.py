@@ -128,7 +128,7 @@ def solid_bg(w, h):
 def rand_text():
     """Generate a random text string for CAPTCHA."""
     alphabet = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-    l_min, l_max = 3, 8
+    l_min, l_max = 3, 7
     length = random.randint(l_min, l_max)
     return "".join(random.choice(alphabet) for _ in range(length))
 
