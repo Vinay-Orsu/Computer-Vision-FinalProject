@@ -17,6 +17,7 @@ ENV/
 .vscode/
 *.swp
 *.swo
+.idea/
 
 # Logs
 *.log

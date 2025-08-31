@@ -2,5 +2,6 @@ pillow
 numpy
 torch
 torchvision
-python-Levenshtein
 python-dotenv
+tqdm
+python-Levenshtein

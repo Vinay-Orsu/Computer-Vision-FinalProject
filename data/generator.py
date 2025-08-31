@@ -3,6 +3,8 @@
 from __future__ import annotations
 import json
 import random
+from multiprocessing import Pool, cpu_count
+from tqdm import tqdm
 from pathlib import Path
 from typing import Dict, List
 from PIL import Image
@@ -26,9 +28,9 @@ from util import (
 DATASET_ROOT = Path("./data/synth_dataset")
 PART = "part4"
 
-NUM_TRAIN = 60000
-NUM_TEST = 10000
-NUM_VAL = 10000
+NUM_TRAIN = 10
+NUM_TEST = 10
+NUM_VAL = 10
 
 W, H = 640, 160
 ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
@@ -57,8 +59,8 @@ LINE_WIDTH_RANGE = (2, 5)
 LINE_ALPHA_RANGE = (140, 220)
 
 # Circles
-CIRCLE_COUNT_RANGE = (2, 6)
-CIRCLE_RADIUS_RANGE = (6, 24)
+CIRCLE_COUNT_RANGE = (2, 4)
+CIRCLE_RADIUS_RANGE = (6, 12)
 
 # Symbols
 DISTRACTOR_CHARS = list("*#?✓")
@@ -199,25 +201,43 @@ def _id_str(n: int) -> str:
 
 def _write_split(root: Path, split: str, n_images: int, with_labels: bool):
     (root / split / "images").mkdir(parents=True, exist_ok=True)
-    labels = []
-    for i in range(1, n_images + 1):
-        text = rand_text()
-        img, anns = compose_probabilistic(text, H, W)
-        image_id = _id_str(i)
-        img.save(root / split / "images" / f"{image_id}.png", quality=95)
-        if with_labels:
-            labels.append(
-                {
-                    "height": H,
-                    "width": W,
-                    "image_id": image_id,
-                    "captcha_string": text,
-                    "annotations": anns,
-                }
+
+    tasks = [(i, str(root), split, with_labels) for i in range(1, n_images + 1)]
+
+    num_processes = min(cpu_count(), 16)
+
+    with Pool(processes=num_processes) as pool:
+        results = list(
+            tqdm(
+                pool.imap(generate_image, tasks),
+                total=n_images,
+                desc=f"Generating {split} images",
             )
+        )
+
     if with_labels:
+        labels = [res for res in results if res is not None]
         with open(root / split / "labels.json", "w", encoding="utf-8") as f:
             json.dump(labels, f, indent=4)
+
+
+def generate_image(args):
+    i, root_str, split, with_labels = args
+    root = Path(root_str)
+    text = rand_text()
+    img, anns = compose_probabilistic(text, H, W)
+    image_id = _id_str(i)
+    img_path = root / split / "images" / f"{image_id}.png"
+    img.save(img_path, quality=95)
+    if with_labels:
+        return {
+            "height": H,
+            "width": W,
+            "image_id": image_id,
+            "captcha_string": text,
+            "annotations": anns,
+        }
+    return None
 
 
 # Main
