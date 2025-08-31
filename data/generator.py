@@ -50,7 +50,7 @@ P_OVERLAP = 0.50  # overlapping
 # CONFIG
 ROT_DEG_BASE = 45
 ROT_DEG_LARGE = 180
-SHEAR_MAX = 0.45
+SHEAR_MAX = 0.2
 MARGIN_PX = 10
 
 # Lines
@@ -140,8 +140,8 @@ def compose_probabilistic(text_str: str, height: int, width: int):
     placements: List[Dict] = []
 
     if random.random() < P_OVERLAP:
-        # overlapping placement with negative gaps
-        x_cursor = random.randint(0, 10)
+        # --- 1) Pre-render all glyphs with randomness preserved
+        pre = []
         for ch in text_str:
             glyph, poly = render_glyph(
                 ch,
@@ -151,14 +151,43 @@ def compose_probabilistic(text_str: str, height: int, width: int):
                 font_pool=ALL_FONTS,
             )
             gw, gh = glyph.size
+            pre.append([ch, glyph, poly, gw, gh])
+
+        # Random gaps per glyph (except after the last)
+        gaps = []
+        for _, _, _, gw, _ in pre[:-1]:
             gap_min = -int(NEG_GAP_FRAC * gw)
             gap_max = int(POS_GAP_FRAC * gw)
+            gaps.append(random.randint(gap_min, gap_max))
+        gaps.append(0)  # no gap after last glyph
+
+        # --- 2) Measure required width and compute scale if needed
+        total_width = sum(item[3] for item in pre) + sum(gaps)
+        usable = width - 2 * MARGIN_PX
+        scale = min(1.0, usable / max(1, total_width))
+
+        if scale < 1.0:
+            # Uniformly resize all glyphs and scale their oriented polygons
+            for i in range(len(pre)):
+                ch, glyph, poly, gw, gh = pre[i]
+                new_size = (max(1, int(gw * scale)), max(1, int(gh * scale)))
+                glyph = glyph.resize(new_size, Image.Resampling.BICUBIC)
+                poly = [(px * scale, py * scale) for (px, py) in poly]
+                pre[i] = [ch, glyph, poly, glyph.size[0], glyph.size[1]]
+            gaps = [int(g * scale) for g in gaps]
+
+        # --- 3) Final placement (no x clamping necessary now)
+        x_cursor = MARGIN_PX
+        for i, (ch, glyph, poly, gw, gh) in enumerate(pre):
             y = int((height - gh) / 2 + random.randint(-MARGIN_PX, MARGIN_PX))
-            y = max(0, min(y, height - gh))
-            x = max(-gw // 4, min(x_cursor, width - 1))
+            y = max(0, min(y, height - gh))  # keep vertical fully visible
+
+            x = x_cursor
             comp.alpha_composite(glyph, (x, y))
             placements.append(_ann(poly, x, y, ch))
-            x_cursor = x + gw + random.randint(gap_min, gap_max)
+
+            x_cursor += gw + gaps[i]
+
     else:
         # non-overlapping slots
         win_w = width / len(text_str)
