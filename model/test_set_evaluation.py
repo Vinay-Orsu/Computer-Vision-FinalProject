@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import Levenshtein
+
 """
 Evaluate a trained model on labeled test sets.
 
@@ -35,7 +37,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from data.pytorch_loader import load_test_loaders_labeled
+from data.pytorch_loader import load_test_loaders_labeled, load_val_loaders
 from model.main_model import MainModel
 
 
@@ -47,10 +49,16 @@ class EvalConfig:
     num_workers: int = 8
     pin_memory: bool = True
     max_items: Optional[int] = None
-    seed: int = 123
 
     # model / runtime
-    ckpt: str = "../checkpoints/model_step37500.pt"
+    # 210000:
+    # 213750: 44.38%, 0.6017
+    # 217500: 44.54%, 0.5999
+    # 221250: 44.64%, 0.5988
+    # 225000: 44.71%, 0.5977
+    # 228750: 44.64%, 0.5969
+    # 232500: 45.97%, 0.5879
+    ckpt: str = "../checkpoints/model_step228750.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto
@@ -75,30 +83,6 @@ def _load_checkpoint(path: str, model: nn.Module) -> None:
 
     # Strict load after key normalization
     model.load_state_dict(state, strict=True)
-
-
-
-def _levenshtein(a: str, b: str) -> int:
-    # classic DP, iterative with two rows
-    if a == b:
-        return 0
-    if len(a) == 0:
-        return len(b)
-    if len(b) == 0:
-        return len(a)
-    prev = list(range(len(b) + 1))
-    cur = [0] * (len(b) + 1)
-    for i, ca in enumerate(a, 1):
-        cur[0] = i
-        for j, cb in enumerate(b, 1):
-            cost = 0 if ca == cb else 1
-            cur[j] = min(
-                prev[j] + 1,      # deletion
-                cur[j - 1] + 1,   # insertion
-                prev[j - 1] + cost,  # substitution
-            )
-        prev, cur = cur, prev
-    return prev[-1]
 
 
 def _ctc_greedy_decode(logits: torch.Tensor, input_lengths: torch.Tensor, blank: int) -> List[List[int]]:
@@ -135,13 +119,13 @@ def evaluate(cfg: EvalConfig) -> None:
     device = torch.device(cfg.device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
     # Data: labeled test for synthetic part4
-    test_loaders = load_test_loaders_labeled(
+    test_loaders = load_val_loaders(
+        provided_root= "../data/data/cv_dataset",
         synth_root=cfg.synth_root,
         batch_size=cfg.batch_size,
         num_workers=cfg.num_workers,
         pin_memory=cfg.pin_memory,
         max_items=cfg.max_items,
-        seed=cfg.seed,
     )
     test_loader = test_loaders.get("synthetic_p4")
     if test_loader is None:
@@ -151,7 +135,7 @@ def evaluate(cfg: EvalConfig) -> None:
     model = MainModel().to(device)
 
     if cfg.compile and hasattr(torch, "compile"):
-        model = torch.compile(model)  # type: ignore
+        model =  torch.compile(model, mode="reduce-overhead", fullgraph=True)
 
     # Load weights
     if not cfg.ckpt or not os.path.exists(cfg.ckpt):
@@ -215,7 +199,7 @@ def evaluate(cfg: EvalConfig) -> None:
             for pred, gt in zip(preds, texts):
                 if pred == gt:
                     exact_matches += 1
-                ed = _levenshtein(pred, gt)
+                ed = Levenshtein.distance(pred, gt)
                 total_ed += ed
                 denom = max(1, len(gt))
                 total_norm_ed += ed / denom
@@ -230,7 +214,7 @@ def evaluate(cfg: EvalConfig) -> None:
     print("==== Test (labeled) Results ====")
     print(f"items               : {total_items}")
     print(f"ctc_loss            : {avg_loss:.4f}")
-    print(f"exact_match_acc     : {acc:.4%}")
+    print(f"exact_match_acc     : {acc:.2%}")
     print(f"avg_edit_distance   : {avg_ed:.3f}")
     print(f"avg_norm_edit_dist  : {avg_norm_ed:.3f}")
     print(f"time                : {dt:.1f}s")

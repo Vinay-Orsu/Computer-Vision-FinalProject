@@ -4,3 +4,4 @@ torch
 torchvision
 python-dotenv
 tqdm
+python-Levenshtein
