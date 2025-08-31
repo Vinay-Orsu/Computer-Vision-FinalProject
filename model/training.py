@@ -46,7 +46,6 @@ class TrainConfig:
     pin_memory: bool = True
     max_items: Optional[int] = None
     max_items_per_split: Optional[Dict[str, int]] = None
-    seed: int = 123
 
     # optimization
     epochs: int = 50
@@ -115,13 +114,6 @@ def _get_rank() -> int:
 def _is_main_process() -> bool:
     return _get_rank() == 0
 
-
-def _seed_everything(seed: int) -> None:
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
-    # Leave numpy and random to your data code if needed
-
-
 # =========================
 # Trainer
 # =========================
@@ -141,8 +133,6 @@ class Trainer:
         else:
             self.local_rank = 0
 
-        _seed_everything(cfg.seed)
-
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         # Build loaders from your helper
@@ -154,7 +144,6 @@ class Trainer:
             pin_memory=cfg.pin_memory,
             max_items=cfg.max_items,
             max_items_per_split=cfg.max_items_per_split,
-            seed=cfg.seed,
         )
         val_loaders = load_val_loaders(
             provided_root=cfg.provided_root,
@@ -164,7 +153,6 @@ class Trainer:
             pin_memory=cfg.pin_memory,
             max_items=cfg.max_items,
             max_items_per_split=cfg.max_items_per_split,
-            seed=cfg.seed,
         )
 
         # Prefer concatenated loaders if both sources exist
