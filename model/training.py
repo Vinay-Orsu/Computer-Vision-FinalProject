@@ -175,7 +175,7 @@ class Trainer:
 
         # Wrap with DistributedSampler when distributed
         if self.distributed:
-            train_sampler = DistributedSampler(base_train_loader.dataset, shuffle=True, drop_last=False)
+            train_sampler = DistributedSampler(base_train_loader.dataset, shuffle=True, drop_last=True)
             val_sampler = DistributedSampler(base_val_loader.dataset, shuffle=False, drop_last=False)
         else:
             train_sampler = None
@@ -193,7 +193,7 @@ class Trainer:
             shuffle=(train_sampler is None and getattr(base_train_loader, "shuffle", False)),
             num_workers=cfg.num_workers,
             pin_memory=cfg.pin_memory,
-            drop_last=False,
+            drop_last=True,
             collate_fn=train_collate,
             persistent_workers=True,
             prefetch_factor=4,
@@ -216,7 +216,8 @@ class Trainer:
 
         # torch.compile can be finicky with DDP on some clusters
         if cfg.compile and hasattr(torch, "compile") and not self.distributed:
-            raw_model = torch.compile(raw_model, mode="reduce-overhead", fullgraph=True)
+            # raw_model = torch.compile(raw_model, mode="reduce-overhead", fullgraph=True)
+            raw_model = torch.compile(raw_model, mode="max-autotune-no-cudagraphs", fullgraph=False, dynamic=True)
 
         if self.distributed:
             self.model = torch.nn.parallel.DistributedDataParallel(
