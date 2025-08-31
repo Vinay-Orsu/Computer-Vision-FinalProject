@@ -43,6 +43,7 @@ from model.main_model import MainModel
 @dataclass
 class EvalConfig:
     # data
+    provided_root: str = "../data/data/cv_dataset"
     synth_root: str = "../data/data/synth_dataset"
     batch_size: int = 64
     num_workers: int = 8
@@ -50,7 +51,7 @@ class EvalConfig:
     max_items: Optional[int] = None
 
     # model / runtime
-    ckpt: str = "../checkpoints/model_step217500.pt"
+    ckpt: str = "../checkpoints/model_step232500.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto
@@ -144,7 +145,7 @@ def evaluate(cfg: EvalConfig) -> None:
 
     # Data: labeled test for synthetic part4
     test_loaders = load_val_loaders(
-        provided_root= "../data/data/cv_dataset",
+        provided_root= cfg.provided_root,
         synth_root=cfg.synth_root,
         batch_size=cfg.batch_size,
         num_workers=cfg.num_workers,
