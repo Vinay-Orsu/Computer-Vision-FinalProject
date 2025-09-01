@@ -30,6 +30,7 @@ class EncoderHead(torch.nn.Module):
             batch_first=True,
             activation="gelu",
             norm_first=True,
+            dropout=0.1,
         )
         self.encoder = torch.nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
         self.posenc = SinusoidalPositionalEncoding(d_model)

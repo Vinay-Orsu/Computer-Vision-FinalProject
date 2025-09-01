@@ -2,6 +2,8 @@ import torch
 from torch import nn
 from abc import ABC, abstractmethod
 
+from torch.nn import Dropout
+
 
 class ResidualModule(nn.Module, ABC):
     """
@@ -31,7 +33,8 @@ class ResidualModule(nn.Module, ABC):
         self,
         in_channels: int,
         out_channels: int,
-        stride: int = 1
+        stride: int = 1,
+        p_drop2d: float = 0.1
     ):
         super().__init__()
         self.in_channels = int(in_channels)
@@ -46,6 +49,9 @@ class ResidualModule(nn.Module, ABC):
             )
         else:
             self.residual_path = None
+
+        # Dropout regularization
+        self.drop2d = nn.Dropout2d(p=p_drop2d)
 
         # Post-add activation
         self.activation = nn.GELU()
@@ -67,5 +73,6 @@ class ResidualModule(nn.Module, ABC):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Forward pass with residual addition and activation."""
         out = self.forward_main(x)
+        out = self.drop2d(out)
         identity = self.project_identity(x)
         return self.activation(out + identity)

@@ -50,7 +50,7 @@ class EvalConfig:
     max_items: Optional[int] = None
 
     # model / runtime
-    ckpt: str = "../checkpoints/model_step376857.pt"
+    ckpt: str = "../checkpoints/model_step373100.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto

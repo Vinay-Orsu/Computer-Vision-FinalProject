@@ -47,7 +47,7 @@ class TrainConfig:
     max_items_per_split: Optional[Dict[str, int]] = None
 
     # optimization
-    epochs: int = 100
+    epochs: int = 150
     warmup_epochs: int = 10
     # 5 epoch early stopping patience.
     early_stopping_patience: int = 10
@@ -69,7 +69,7 @@ class TrainConfig:
     # logging and checkpoints
     log_interval: int = int(os.getenv("LOG_INTERVAL", "200"))
     ckpt_dir: str = os.getenv("CKPT_DIR", "./checkpoints")
-    resume_path: Optional[str] = ckpt_dir + "/model_step373100.pt"
+    resume_path: Optional[str] = None # ckpt_dir + "/model_step373100.pt"
 
 
 CFG = TrainConfig()
