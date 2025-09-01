@@ -408,7 +408,10 @@ class Trainer:
             early_stopper.register_epoch(val_loss)
             dt = time.time() - t0
             if _is_main_process():
-                print(f"epoch {epoch + 1}/{self.cfg.epochs}  val_loss {val_loss:.4f}  time {dt:.1f}s")
+                print(f" epoch {epoch+1}/{self.cfg.epochs} val_loss {val_loss:.4f} time {dt:.1f}s"
+                      f" best {early_stopper.best:.4f} "
+                      f" bad_epochs {early_stopper.bad_epochs}/{early_stopper.patience}")
+
                 ckpt_path = os.path.join(self.cfg.ckpt_dir, f"model_step{self.step}.pt")
                 _save_checkpoint(self.model_without_ddp, self.optimizer, self.step, ckpt_path)
             if early_stopper.should_stop():
