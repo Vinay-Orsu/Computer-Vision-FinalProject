@@ -50,7 +50,7 @@ class TrainConfig:
     epochs: int = 100
     warmup_epochs: int = 10
     # 5 epoch early stopping patience.
-    early_stopping_patience: int = 5
+    early_stopping_patience: int = 10
     # Any improvement is good.
     early_stopping_delta: float = 0.0
 
