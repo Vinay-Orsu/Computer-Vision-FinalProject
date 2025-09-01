@@ -1,6 +1,7 @@
 # trainer_module.py
 from __future__ import annotations
 
+import datetime
 import os
 import time
 import warnings
@@ -124,14 +125,18 @@ class Trainer:
         world_size_env = int(os.environ.get("WORLD_SIZE", "1"))
         if world_size_env > 1:
             # Use env:// rendezvous with torchrun or Slurm torch.distributed launcher
-            dist.init_process_group(backend="nccl", timeout=torch.timedelta(hours=2))
+            dist.init_process_group(backend="nccl", timeout=datetime.timedelta(hours=24))
             self.distributed = True
             self.local_rank = int(os.environ.get("LOCAL_RANK", "0"))
             torch.cuda.set_device(self.local_rank)
         else:
             self.local_rank = 0
 
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if torch.cuda.is_available():
+            torch.cuda.set_device(self.local_rank)
+            self.device = torch.device("cuda", self.local_rank)
+        else:
+            self.device = torch.device("cpu")
 
         # Build loaders from your helper
         train_loaders = load_train_loaders(
@@ -204,7 +209,10 @@ class Trainer:
         # Model
         raw_model = MainModel().to(self.device)
 
-        # torch.compile can be finicky with DDP on some clusters
+        if self.distributed:
+            raw_model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(raw_model)
+
+        # keep compile off under DDP, as you already do
         if cfg.compile and hasattr(torch, "compile") and not self.distributed:
             raw_model = torch.compile(raw_model, mode="max-autotune-no-cudagraphs", fullgraph=False, dynamic=True)
 
@@ -213,12 +221,14 @@ class Trainer:
                 raw_model,
                 device_ids=[self.local_rank],
                 output_device=self.local_rank,
+                broadcast_buffers=False,  # since we use SyncBN
                 find_unused_parameters=False,
             )
             self.model_without_ddp = self.model.module
         else:
             self.model = raw_model
             self.model_without_ddp = raw_model
+
         self.model_without_ddp = self.model_without_ddp.to(memory_format=torch.channels_last)
 
         if _is_main_process():
@@ -297,7 +307,15 @@ class Trainer:
 
                 scale_before = self.scaler.get_scale() if self.scaler is not None else None
 
-                dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8 else torch.float16
+                device_type = "cuda" if self.device.type == "cuda" else "cpu"
+
+                if device_type == "cuda":
+                    major, _ = torch.cuda.get_device_capability(torch.cuda.current_device())
+                    dtype = torch.bfloat16 if major >= 8 else torch.float16
+                else:
+                    # CPU autocast supports bfloat16 only
+                    dtype = torch.bfloat16
+
                 with torch.amp.autocast(device_type=device_type, dtype=dtype):
                     loss = self.model_without_ddp.ctc_step((images, targets, target_lengths, input_lengths))
 
