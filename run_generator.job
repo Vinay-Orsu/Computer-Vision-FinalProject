@@ -18,12 +18,14 @@ conda activate cv
 SCRATCH="${TMPDIR:-/tmp}/synth_${SLURM_JOB_ID}"
 mkdir -p "$SCRATCH"
 
+# Where the generator should write its files
+export SYNTH_ROOT="$SCRATCH/synth_dataset"
+mkdir -p "$SYNTH_ROOT"
+
 # Final destination in shared WORK
-DEST_DIR="$WORK/datasets"
+DEST_DIR="${WORK:-$HOME}/datasets"
 mkdir -p "$DEST_DIR"
 DEST_TAR="$DEST_DIR/synth_dataset.tar"
-
-export SYNTH_ROOT="$WORKDIR/synth_dataset"
 
 ### -------- Run generator --------
 # Point your generator to write into $SCRATCH
