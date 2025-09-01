@@ -26,6 +26,7 @@ mkdir -p "$SYNTH_ROOT"
 DEST_DIR="${WORK:-$HOME}/datasets"
 mkdir -p "$DEST_DIR"
 DEST_TAR="$DEST_DIR/synth_dataset.tar"
+DEST_TAR_CV="$DEST_DIR/cv_dataset.tar"
 
 ### -------- Run generator --------
 # Point your generator to write into $SCRATCH
@@ -33,4 +34,5 @@ srun --cpu-bind=cores python3 data/generator.py
 
 ### -------- Package & move --------
 tar -C "$SCRATCH/synth_dataset" -cf "$DEST_TAR" .
+tar -C "$SCRATCH/cv_dataset" -cf "$DEST_TAR_CV" .
 echo "[INFO] Saved dataset to $DEST_TAR"
