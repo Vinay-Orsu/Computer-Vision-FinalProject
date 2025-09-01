@@ -3,7 +3,7 @@ import os
 import json
 import random
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
 from multiprocessing import Pool, cpu_count
 from functools import partial
 from tqdm import tqdm
