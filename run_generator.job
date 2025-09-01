@@ -13,6 +13,4 @@ module purge
 module load python                      # Conda provided via this module on Alex
 conda activate cv                     # uncomment if you use a conda env
 
-set -x
 srun --cpu-bind=cores python3 data/generator.py
-set +x
