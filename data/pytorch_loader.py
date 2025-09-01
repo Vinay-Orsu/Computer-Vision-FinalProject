@@ -38,9 +38,7 @@ class CAPTCHADatasetLabeled(Dataset):
         image_ids = [str(row.get("image_id", "")).strip() for row in rows]
         texts = [str(row.get("captcha_string", "")).strip() for row in rows]
 
-        samples: List[Tuple[str, str]] = list(zip(image_ids, texts))
-
-        self.samples = samples
+        self.samples = list(zip(image_ids, texts))
         print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split}")
 
     def __len__(self) -> int:
