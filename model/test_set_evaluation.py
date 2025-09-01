@@ -148,7 +148,7 @@ def evaluate(cfg: EvalConfig) -> None:
         pin_memory=cfg.pin_memory,
         max_items=cfg.max_items,
     )
-    test_loader = test_loaders.get("synthetic_p4")
+    test_loader = test_loaders.get("both_concat")
     if test_loader is None:
         raise RuntimeError("No labeled test loader available. Check synth_root and dataset contents.")
 

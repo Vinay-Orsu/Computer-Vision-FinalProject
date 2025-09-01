@@ -148,16 +148,8 @@ class Trainer:
         )
 
         # Prefer concatenated loaders if both sources exist
-        base_train_loader = (
-            train_loaders.get("both_concat")
-            or train_loaders.get("provided_p2")
-            or train_loaders.get("synthetic_p4")
-        )
-        base_val_loader = (
-            val_loaders.get("both_concat")
-            or val_loaders.get("provided_p2")
-            or val_loaders.get("synthetic_p4")
-        )
+        base_train_loader = train_loaders.get("both_concat")
+        base_val_loader = val_loaders.get("both_concat")
 
         if base_train_loader is None:
             raise RuntimeError("No training data loader available. Check dataset roots and content.")
