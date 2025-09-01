@@ -9,21 +9,21 @@ from model.modules.encoder_head import EncoderHead
 
 
 class MainModel(nn.Module):
-    """
-    ResNet + Triplet Attention + Deformable Conv backbone
-    -> Height-collapsed Transformer Encoder (2 layers, 4 heads)
-    -> Linear projection to 36 + 1 classes with CTC loss.
+    #Main OCR model for captcha recognition.
+    #ResNet + Triplet Attention + Deformable Conv backbone
+    #-> Height-collapsed Transformer Encoder (2 layers, 4 heads)
+    #-> Linear projection to 36 + 1 classes with CTC loss.
 
-    Expected batch formats (flexible):
-      1) (images, targets, target_lengths)
-         - images: float tensor (B, 3, H, W)
-         - targets: 1D concatenated LongTensor of all labels in batch
-         - target_lengths: LongTensor (B,)
-      2) (images, targets, target_lengths, input_widths)
-         - input_widths: LongTensor (B,) original image widths before any resizing if you want per sample lengths
+    #Expected batch formats (flexible):
+      #1) (images, targets, target_lengths)
+        #- images: float tensor (B, 3, H, W)
+        #- targets: 1D concatenated LongTensor of all labels in batch
+         #- target_lengths: LongTensor (B,)
+      #2) (images, targets, target_lengths, input_widths)
+         #- input_widths: LongTensor (B,) original image widths before any resizing if you want per sample lengths
 
-    If input_widths is not provided, input lengths are inferred from the feature map width.
-    """
+    #If input_widths is not provided, input lengths are inferred from the feature map width.
+
 
     def __init__(
         self,
@@ -56,15 +56,15 @@ class MainModel(nn.Module):
     # Forward and helpers
     # -------------------------
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Forward pass from images to logits.
-        Returns logits with shape (B, T, C) where C = |V| + 1.
-        """
+        #Forward pass from images to logits.
+        #Returns logits with shape (B, T, C) where C = |V| + 1.
+
         feats = self.backbone(x)
         logits = self.head(feats, key_padding_mask=None)
         return logits
 
     def _compute_key_padding_mask(self, input_lengths: torch.Tensor, max_len: int) -> torch.Tensor:
-        """Returns mask (B, T) with True in padded positions."""
+        #Returns mask (B, T) with True in padded positions.
         rng = torch.arange(max_len, device=input_lengths.device).unsqueeze(0)  # (1, T)
         return rng >= input_lengths.unsqueeze(1)  # (B, T)
 
@@ -74,10 +74,9 @@ class MainModel(nn.Module):
         input_widths: Optional[torch.Tensor] = None,
         downsample: int = 1,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Compute logits and per sample input lengths from images.
-        If input_widths is None, assumes uniform length from feature map width.
-        Returns (logits, feat_lengths).
-        """
+        #Compute logits and per sample input lengths from images.
+        #If input_widths is None, assumes uniform length from feature map width.
+        #Returns (logits, feat_lengths).
         feats = self.backbone(x)  # (B, 512, H', W')
         B, _C, _Hp, Wp = feats.shape
 
@@ -123,7 +122,7 @@ class MainModel(nn.Module):
 
     @torch.no_grad()
     def greedy_decode(self, x: torch.Tensor) -> List[str]:
-        """Greedy decoding of logits to strings for a batch."""
+        #Greedy decoding of logits to strings for a batch.
         logits, _ = self.logits_and_lengths(x)
         preds = logits.argmax(dim=-1)  # (B, T)
         results: List[str] = []

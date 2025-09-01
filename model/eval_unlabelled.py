@@ -12,9 +12,8 @@ from data.pytorch_loader import load_test_loaders_unlabeled_provided
 from model.main_model import MainModel
 
 
-# =========================
-# Inference config
-# =========================
+
+#Inference config
 class EvalCfg:
     provided_root: str = "cv_dataset"
     batch_size: int = 64
@@ -30,9 +29,8 @@ class EvalCfg:
 CFG = EvalCfg()
 
 
-# =========================
+
 # Utilities
-# =========================
 def _ensure_dir(p: str | Path) -> Path:
     p = Path(p)
     p.mkdir(parents=True, exist_ok=True)
@@ -40,11 +38,11 @@ def _ensure_dir(p: str | Path) -> Path:
 
 
 def _load_model(device: torch.device) -> MainModel:
-    """
-    Instantiate MainModel, load weights, move to eval mode.
-    Optimizer hyperparams in MainModel.__init__ are irrelevant for inference,
-    so we just construct with defaults that match the architecture.
-    """
+
+    #Instantiate MainModel, load weights, move to eval mode.
+    #Optimizer hyperparams in MainModel.__init__ are irrelevant for inference,
+    #so we just construct with defaults that match the architecture.
+
     model = MainModel().to(device)
     ckpt = torch.load(CFG.ckpt_path, map_location="cpu")
 
@@ -56,11 +54,10 @@ def _load_model(device: torch.device) -> MainModel:
 
 
 def make_ctc_decode_fn(blank_index: int, vocabulary: List[str]) -> Callable[[torch.Tensor, int], str]:
-    """
-    Build a decode function compatible with export_predictions_json:
-      decode_fn(logits, i) -> string
-    Uses simple greedy CTC collapse with the model's blank_index and vocabulary.
-    """
+    #Build a decode function compatible with export_predictions_json:
+    #decode_fn(logits, i) -> string
+    #Uses simple greedy CTC collapse with the model's blank_index and vocabulary.
+
     V = len(vocabulary)
 
     def decode_fn(logits: torch.Tensor, i: int) -> str:
@@ -76,10 +73,7 @@ def make_ctc_decode_fn(blank_index: int, vocabulary: List[str]) -> Callable[[tor
 
     return decode_fn
 
-
-# =========================
 # Main
-# =========================
 def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 

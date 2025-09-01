@@ -1,4 +1,4 @@
-"""Generate a set of synthetic training images."""
+#Generate a set of synthetic training images.
 
 from __future__ import annotations
 import os
@@ -132,11 +132,12 @@ FINAL_PIPELINE = Compose(
 
 # Core Composition
 def _ann(poly, x, y, ch) -> Dict:
+    #Create an annotation dict for a single character.
     return annotation_from_poly(poly, x, y, category_id=CHAR_TO_CATID[ch])
 
 
 def compose_probabilistic(text_str: str, height: int, width: int):
-    """Compose a captcha image given text and probabilistic augmentations."""
+    #Compose a captcha image given text and probabilistic augmentations.
     use_large_rot = random.random() < P_LARGE_ROT
     rot_deg = ROT_DEG_LARGE if use_large_rot else ROT_DEG_BASE
 
@@ -233,6 +234,7 @@ def _id_str(n: int) -> str:
 
 
 def _write_split(root: Path, split: str, n_images: int, with_labels: bool):
+    #Write a dataset split (train/val/test) with given number of images.
     (root / split / "images").mkdir(parents=True, exist_ok=True)
 
     tasks = [(i, str(root), split, with_labels) for i in range(1, n_images + 1)]
@@ -255,6 +257,7 @@ def _write_split(root: Path, split: str, n_images: int, with_labels: bool):
 
 
 def generate_image(args):
+    #Generate and save a single image, return its annotation if needed.
     i, root_str, split, with_labels = args
     root = Path(root_str)
     text = rand_text()

@@ -1,4 +1,4 @@
-"""Utils for synthetic dataset generation."""
+"""Utils for the synth dataset generatation"""
 
 from __future__ import annotations
 import json
@@ -36,12 +36,12 @@ class Sample:
 
 
 def labels_path(dataset_root: Path, part: str, split: str) -> Path:
-    """Path to labels.json for given dataset part and split."""
+    #Path to labels.json for given dataset part and split.
     return dataset_root / part / split / "labels.json"
 
 
 def images_dir(dataset_root: Path, part: str, split: str) -> Path:
-    """Path to images/ directory for given dataset part and split."""
+    #Path to images/ directory for given dataset part and split.
     return dataset_root / part / split / "images"
 
 
@@ -65,10 +65,8 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
 
 
 def resolve_image_path(images_dir: Path, image_id: str) -> Path:
-    """
-    Resolve an image path whether image_id includes an extension or not.
-    Tries the exact name first, then common extensions, then a glob on the stem.
-    """
+    #Resolve an image path whether image_id includes an extension or not.
+    #Tries the exact name first, then common extensions, then a glob on the stem.
     images_dir = Path(images_dir)
     # 1) exact as given
     exact = images_dir / image_id
@@ -108,7 +106,7 @@ def resolve_image_path(images_dir: Path, image_id: str) -> Path:
 
 # Randomness / backgrounds / text
 def set_seed(seed: int | None):
-    """Set random seed for reproducibility."""
+    #Set random seed for reproducibility.
     if seed is None:
         return
     random.seed(seed)
@@ -116,17 +114,17 @@ def set_seed(seed: int | None):
 
 
 def rand_bg_color():
-    """Random background color."""
+    #Random background color.
     return tuple(random.randint(0, 255) for _ in range(3))
 
 
 def solid_bg(w, h):
-    """Generate a solid background image."""
+    #Generate a solid background image.
     return Image.new("RGB", (w, h), rand_bg_color())
 
 
 def rand_text():
-    """Generate a random text string for CAPTCHA."""
+    #Generate a random text string for CAPTCHA.
     alphabet = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     l_min, l_max = 3, 7
     length = random.randint(l_min, l_max)
@@ -135,12 +133,12 @@ def rand_text():
 
 # Geometry / font helpers
 def rect_corners(w, h):
-    """Get corners of a rectangle of width w and height h."""
+    #Get corners of a rectangle of width w and height h.
     return np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
 
 
 def rotate_points(points, angle, center):
-    """Rotate a set of points around a center point."""
+    #Rotate a set of points around a center point.
     th = math.radians(angle)
     rot_matrix = np.array(
         [[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]],
@@ -150,12 +148,12 @@ def rotate_points(points, angle, center):
 
 
 def shear_points(points, kx):
-    """Apply shear transformation to a set of points."""
+    #Apply shear transformation to a set of points.
     return points @ np.array([[1.0, kx], [0.0, 1.0]], dtype=np.float32).T
 
 
 def try_font(size, pool):
-    """Try to load a font from the pool, falling back to default."""
+    #Try to load a font from the pool, falling back to default.
     # Try a random font first, then fall back across the pool, then default
     candidates = [random.choice(pool)] + pool
     for fn in candidates:
@@ -167,7 +165,7 @@ def try_font(size, pool):
 
 
 def render_glyph(ch, canvas_h, *, rot_deg, shear_max, font_pool, alpha=255):
-    """Render a single glyph with random rotation and shear."""
+    #Render a single glyph with random rotation and shear.
     size = random.randint(int(0.5 * canvas_h), int(0.8 * canvas_h))
     font = try_font(size, font_pool)
 
@@ -230,7 +228,7 @@ def render_glyph(ch, canvas_h, *, rot_deg, shear_max, font_pool, alpha=255):
 def annotation_from_poly(
     poly: List[Tuple[float, float]], x: int, y: int, category_id: int
 ) -> Dict:
-    """Compute xyxy, center box, and oriented polygon in absolute coords."""
+    #Compute xyxy, center box, and oriented polygon in absolute coords.
     poly_abs = [(px + x, py + y) for px, py in poly]
     xs, ys = zip(*poly_abs)
     xmin, ymin, xmax, ymax = min(xs), min(ys), max(xs), max(ys)
@@ -247,7 +245,7 @@ def annotation_from_poly(
 # Transformation Pipeline
 @dataclass
 class Transform:
-    """Base Strategy: override __call__ in subclasses."""
+    #Base Strategy: override __call__ in subclasses.
 
     p: float = 1.0  # Application probability
 
@@ -256,7 +254,7 @@ class Transform:
 
 
 class Compose:
-    """Compose multiple Transform strategies in order."""
+    #Compose multiple Transform strategies in order.
 
     def __init__(self, transforms: List[Transform]):
         self.transforms = transforms
@@ -270,7 +268,7 @@ class Compose:
 
 # Glyph-layer distractor strategies
 class LineDistractors(Transform):
-    """Draw random lines on the image as distractors."""
+    #Draw random lines on the image as distractors.
 
     def __init__(
         self,
@@ -306,7 +304,7 @@ class LineDistractors(Transform):
 
 
 class CircleDistractors(Transform):
-    """Draw random circles on the image as distractors."""
+    #Draw random circles on the image as distractors.
 
     def __init__(
         self,
@@ -338,7 +336,7 @@ class CircleDistractors(Transform):
 
 
 class SymbolDistractors(Transform):
-    """Draw random symbol distractors on the image."""
+    #Draw random symbol distractors on the image.
 
     def __init__(
         self,
@@ -380,7 +378,7 @@ class SymbolDistractors(Transform):
 
 #  RGB degradation strategies
 def _add_image_noise(np_img, gauss_std=None, sp_prob=0.0):
-    """Add Gaussian and/or salt & pepper noise to a numpy image array."""
+    #Add Gaussian and/or salt & pepper noise to a numpy image array.
     out = np_img.astype(np.float32)
     if gauss_std and gauss_std > 0:
         out += np.random.normal(0.0, gauss_std, size=out.shape).astype(
@@ -394,7 +392,7 @@ def _add_image_noise(np_img, gauss_std=None, sp_prob=0.0):
 
 
 class Noise(Transform):
-    """Additive Gaussian + optional salt & pepper noise."""
+    #Additive Gaussian + optional salt & pepper noise.
 
     def __init__(
         self,
@@ -430,7 +428,7 @@ class Blur(Transform):
 
 
 class Jitter(Transform):
-    """Global contrast/brightness jitter."""
+    #Global contrast/brightness jitter.
 
     def __init__(
         self,

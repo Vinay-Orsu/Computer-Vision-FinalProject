@@ -5,18 +5,17 @@ import torch
 from torch.optim.optimizer import Optimizer
 
 class RLion(Optimizer):
-    """
-    Refined Lion (RLion) optimizer.
 
-    Update (per paper):
-      c_t = beta1 * m_{t-1} + (1 - beta1) * g_t
-      c_hat = c_t / (1 - beta1**t) if bias_correction else c_t
-      u_t = (2/pi) * atan(alpha * c_hat) + weight_decay * theta_{t-1}
-      theta_t = theta_{t-1} - lr * u_t
-      m_t = beta2 * m_{t-1} + (1 - beta2) * g_t
+    #Refined Lion (RLion) optimizer.
 
-    weight_decay here is the coupled L2 term (not decoupled).
-    """
+    #Update (per paper):
+     #c_t = beta1 * m_{t-1} + (1 - beta1) * g_t
+      #c_hat = c_t / (1 - beta1**t) if bias_correction else c_t
+      #u_t = (2/pi) * atan(alpha * c_hat) + weight_decay * theta_{t-1}
+      #theta_t = theta_{t-1} - lr * u_t
+      #m_t = beta2 * m_{t-1} + (1 - beta2) * g_t
+
+    #weight_decay here is the coupled L2 term (not decoupled).
 
     def __init__(
         self,
@@ -26,17 +25,17 @@ class RLion(Optimizer):
         alpha: float = 50,
         weight_decay: float = 0.025,
     ) -> None:
-        """
-        Initialize the RLion optimizer.
 
-        Args:
-            params (iterable): Parameters to optimize.
-            "lr" (float): Learning rate.
-            "betas" (tuple): Coefficients for computing running averages of gradient and its momentum.
-            "alpha" (float): Scaling factor for the update direction.
-            "weight_decay" (float): Coupled L2 weight decay.
-            "bias_correction" (bool): Whether to use bias correction for c_t.
-        """
+        #Initialize the RLion optimizer.
+
+        #Args:
+            #params (iterable): Parameters to optimize.
+            #"lr" (float): Learning rate.
+            #"betas" (tuple): Coefficients for computing running averages of gradient and its momentum.
+            #"alpha" (float): Scaling factor for the update direction.
+            #"weight_decay" (float): Coupled L2 weight decay.
+            #"bias_correction" (bool): Whether to use bias correction for c_t.
+
         if lr < 0.0:
             raise ValueError(f"Invalid learning rate: {lr}")
         if not (isinstance(betas, (tuple, list)) and len(betas) == 2) or not all(0.0 <= b < 1.0 for b in betas):
@@ -54,15 +53,15 @@ class RLion(Optimizer):
 
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:
-        """
-        Performs a single optimization step.
 
-        Args:
-            closure (callable, optional): A closure that reevaluates the model and returns the loss.
+        #Performs a single optimization step.
 
-        Returns:
-            Optional[float]: The loss value if closure is provided, else None.
-        """
+        #Args:
+            #closure (callable, optional): A closure that reevaluates the model and returns the loss.
+
+        #Returns:
+            #Optional[float]: The loss value if closure is provided, else None.
+
         loss: Optional[float] = None
         if closure is not None:
             with torch.enable_grad():
@@ -122,9 +121,8 @@ class RLion(Optimizer):
         return loss
 
     def __repr__(self) -> str:
-        """
-        Returns a string representation of the RLion optimizer with its hyperparameters.
-        """
+        #Returns a string representation of the RLion optimizer with its hyperparameters.
+
         d = self.defaults
         return (
             f"{self.__class__.__name__}"

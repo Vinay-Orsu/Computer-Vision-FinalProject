@@ -1,25 +1,24 @@
 # loader_tester.py — verbose tester for updated pytorch_loader API
-"""
-What this checks now (VERBOSE):
 
-1) TRAIN (labeled): provided/part2 (train), synthetic/part4 (train), and their both_concat
-2) VAL   (labeled): provided/part2 (val),   synthetic/part4 (val),   and their both_concat
-3) TEST  (labeled): synthetic/part4 (test) ONLY   <-- (provided/part2 test moved out; no labels)
-4) TEST  (unlabeled provided): provided parts 2, 3, 4 (image-only), plus their concat
+#What this checks now (VERBOSE):
 
-For labeled loaders:
-  - DataLoader builds
-  - One-batch iteration (shapes/ranges)
-  - Dataset size == #label rows whose image exists
-  - Dataset text matches labels.json for image_id (first --max-check items)
-  - Batch 'targets' == encode('texts') and lengths match
+#1) TRAIN (labeled): provided/part2 (train), synthetic/part4 (train), and their both_concat
+#2) VAL   (labeled): provided/part2 (val),   synthetic/part4 (val),   and their both_concat
+#3) TEST  (labeled): synthetic/part4 (test) ONLY   <-- (provided/part2 test moved out; no labels)
+#4) TEST  (unlabeled provided): provided parts 2, 3, 4 (image-only), plus their concat
 
-For unlabeled provided tests:
-  - DataLoader builds
-  - One-batch iteration (shapes/ranges)
-  - Dataset size == #images on disk
-  - Batch has empty labels (targets.numel()==0 and sum(target_lengths)==0)
-"""
+#For labeled loaders:
+  #DataLoader builds
+  #One-batch iteration (shapes/ranges)
+  #Dataset size == #label rows whose image exists
+  #Dataset text matches labels.json for image_id (first --max-check items)
+  #Batch 'targets' == encode('texts') and lengths match
+
+#For unlabeled provided tests:
+  #DataLoader builds
+  #One-batch iteration (shapes/ranges)
+  #Dataset size == #images on disk
+  #Batch has empty labels (targets.numel()==0 and sum(target_lengths)==0)
 
 import argparse
 from pathlib import Path
@@ -36,13 +35,13 @@ from pytorch_loader import (
 )
 from util import load_labels, resolve_image_path, labels_path, images_dir
 
-# ---------- Pretty output ----------
+#Terminal colors and ticks
 class Color:
     G = "\033[92m"; Y = "\033[93m"; R = "\033[91m"; B = "\033[94m"; N = "\033[0m"
 def tick(ok: bool, warn: bool = False) -> str:
     return f"{Color.G}✓{Color.N}" if ok else (f"{Color.Y}!{Color.N}" if warn else f"{Color.R}✘{Color.N}")
 
-# ---------- FS helpers ----------
+    #FS helpers
 IMG_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"}
 
 def _count_valid_label_rows(root: Path, part: str, split: str) -> int:
@@ -84,7 +83,7 @@ def _read_label_map(root: Path, part: str, split: str) -> Dict[str, str]:
         if Path(img_id).suffix == "" and (stem + ".png") not in m: m[stem + ".png"] = txt
     return m
 
-# ---------- DS helpers ----------
+     #DS helpers
 def _is_concat(ds) -> bool:
     return isinstance(ds, ConcatDataset)
 
@@ -111,7 +110,7 @@ def _get_char_to_idx(ds) -> Dict[str, int]:
     base = ds.datasets[0] if _is_concat(ds) else ds
     return getattr(base, "char_to_idx", {})
 
-# ---------- Batch checks ----------
+    #Batch checks
 def check_batch_shapes_and_ranges(batch: Dict[str, Any]) -> Tuple[bool, str]:
     for k in ["images", "targets", "target_lengths", "input_lengths", "texts"]:
         if k not in batch:
@@ -168,7 +167,7 @@ def check_batch_labels_empty_unlabeled(batch: Dict[str, Any]) -> Tuple[bool, str
         return False, f"expected sum(target_lengths)==0, got {int(tlen.sum().item())}"
     return True, "ok"
 
-# ---------- Dataset-level checks ----------
+# Dataset-level checks
 def check_dataset_label_alignment_labeled(ds, split: str, max_check: int = 50) -> Tuple[bool, str]:
     for sub, i in _iter_first_k(ds, max_check if not _is_concat(ds) else max_check):
         root: Path = Path(getattr(sub, "root"))
@@ -206,7 +205,7 @@ def expected_size_unlabeled_for_ds(ds, split: str) -> int:
         return count_one(ds)
     return sum(count_one(s) for s in ds.datasets)
 
-# ---------- One-batch helper ----------
+#One-batch helper
 def try_one_batch(dl: DataLoader) -> Tuple[bool, str, Dict[str, Any]]:
     try:
         batch = next(iter(dl))
@@ -214,7 +213,7 @@ def try_one_batch(dl: DataLoader) -> Tuple[bool, str, Dict[str, Any]]:
     except Exception as e:
         return False, f"iteration failed: {e}", {}
 
-# ---------- Size summaries (verbose like before) ----------
+#Size summaries (verbose like before)
 def _safe_len_dl(dl: Optional[DataLoader]) -> int:
     if dl is None: return 0
     ds = dl.dataset
@@ -244,7 +243,7 @@ def print_size_summary(train_dls, val_dls, test_lab_dls, test_unlab_dls):
     print(f"  both_concat/test:       {_safe_len_dl(test_unlab_dls.get('both_concat'))}")
     print("======================\n")
 
-# ---------- Section runners ----------
+#Section runners (labeled and unlabeled)
 def run_section_labeled(title: str, dls: Dict[str, Optional[DataLoader]], names: Sequence[str], split: str, max_check: int) -> List[str]:
     print(f"\n{Color.B}=== {title} (labeled) ==={Color.N}")
     fails: List[str] = []
@@ -331,7 +330,7 @@ def run_section_unlabeled_provided(title: str, dls: Dict[str, Optional[DataLoade
 
     return fails
 
-# ---------- Main ----------
+#Main
 def main():
     ap = argparse.ArgumentParser(description="Verbose tester for updated pytorch_loader (train/val labeled; test labeled=synthetic; test unlabeled=provided p2/p3/p4)")
     ap.add_argument("--provided-root", type=str, default="cv_dataset")

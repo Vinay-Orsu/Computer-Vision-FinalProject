@@ -9,17 +9,15 @@ import torch
 from torch.utils.data import ConcatDataset, DataLoader
 
 
-# ------------------------
-# Helpers to get image_id
-# ------------------------
+# It helps in generating the new image_id from the dataset
 def _get_image_id_from_dataset(ds, global_index: int) -> str:
-    """
-    Return the image_id string stored by your underlying labeled dataset.
-    Works for ConcatDataset of those datasets as well.
 
-    Assumes each underlying dataset has:
-        ds.samples[local_index] == (image_id, text)  # as in CAPTCHADatasetLabeled
-    """
+    #Return the image_id string stored by your underlying labeled dataset.
+    #Works for ConcatDataset of those datasets as well.
+
+    #Assumes each underlying dataset has:
+        #ds.samples[local_index] == (image_id, text)  # as in CAPTCHADatasetLabeled
+
     if isinstance(ds, ConcatDataset):
         # Map global index -> local (dataset_i, idx_i)
         cum = ds.cumulative_sizes
@@ -39,10 +37,7 @@ def _get_image_id_from_dataset(ds, global_index: int) -> str:
         image_id, _ = ds.samples[global_index]
         return str(image_id)
 
-
-# ------------------------
-# JSON entry builder
-# ------------------------
+# JSON entry builders
 def _norm_box(x: Sequence[float], want_len: int) -> List[float]:
     if x is None:
         return []
@@ -99,9 +94,8 @@ def save_entries_to_json(entries: List[Dict[str, Any]], out_path: Union[str, Pat
         json.dump(entries, f, ensure_ascii=False, indent=4)
 
 
-# ------------------------
-# Main export function
-# ------------------------
+
+#Main export function
 @torch.no_grad()
 def export_predictions_json(
     *,
@@ -113,14 +107,14 @@ def export_predictions_json(
     detect_fn=None,                    # optional: (images_tensor) -> List[List[ann_dict]]
     max_items: Optional[int] = None,   # optional: stop early for dry runs
 ) -> None:
-    """
-    Iterate the test_loader (should use shuffle=False), run model->decode,
-    (optionally) run detection to get boxes, and write a single JSON file
-    in the requested format.
+    
+    #Iterate the test_loader (should use shuffle=False), run model->decode,
+    #(optionally) run detection to get boxes, and write a single JSON file
+    #in the requested format.
 
-    - decode_fn(logits, i) -> string for sample i in the batch
-    - detect_fn(images)    -> list of length N, each item is a list of {bbox, oriented_bbox, category_id}
-    """
+    #decode_fn(logits, i) -> string for sample i in the batch
+    #detect_fn(images)    -> list of length N, each item is a list of {bbox, oriented_bbox, category_id}
+
     model.eval().to(device)
     entries: List[Dict[str, Any]] = []
     ds = test_loader.dataset
@@ -166,9 +160,8 @@ def export_predictions_json(
     save_entries_to_json(entries, out_json)
 
 
-# ------------------------
-# Example usage (fill in your model + decoders)
-# ------------------------
+
+#Example usage (fill in your model + decoders)
 if __name__ == "__main__":
     # Example only — replace with your real model/loader
     # from pytorch_loader import create_dataloaders

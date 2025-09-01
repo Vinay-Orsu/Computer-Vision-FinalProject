@@ -58,9 +58,7 @@ class EvalConfig:
     blank_index: Optional[int] = None  # if None, auto-detect; if -1, use last class
 
 
-# ---------------------
-# Utilities
-# ---------------------
+#Utilities
 
 def _load_checkpoint(path: str, model: nn.Module) -> None:
     ckpt = torch.load(path, map_location="cpu")
@@ -136,9 +134,7 @@ def ctc_greedy_decode_to_str(
 
         return out
 
-# ---------------------
 # Evaluation core
-# ---------------------
 
 def evaluate(cfg: EvalConfig) -> None:
     device = torch.device(cfg.device or ("cuda" if torch.cuda.is_available() else "cpu"))

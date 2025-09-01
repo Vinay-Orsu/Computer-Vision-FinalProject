@@ -11,10 +11,7 @@ from torch.utils.data import Dataset, DataLoader, ConcatDataset
 
 from data.util import images_dir, labels_path, load_labels, resolve_image_path
 
-
-# =========================
-# Labeled-only dataset (train/val/test where labels.json exists)
-# =========================
+#Dataset for labeled splits only.
 class CAPTCHADatasetLabeled(Dataset):
     def __init__(
         self,
@@ -89,11 +86,7 @@ class CAPTCHADatasetLabeled(Dataset):
         encoded = self._encode(text)
         return img, encoded, text
 
-
-# =========================
-# Test dataset (labeled if labels.json exists; else image-only)
-#  -> used for provided parts (2/3/4) where tests may be unlabeled, and also fine for labeled tests
-# =========================
+#Dataset for test splits which may have labeled or unlabeled data.
 class CAPTCHADatasetTest(Dataset):
     IMG_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"}
 
@@ -157,10 +150,7 @@ class CAPTCHADatasetTest(Dataset):
         encoded = self._encode(text) if mode == "labeled" else []
         return img, encoded, text
 
-
-# =========================
-# Collate (no transforms)
-# =========================
+#Collate function for DataLoader to handle batches of images and variable-length texts.
 def captcha_collate_fn(batch):
     images, encoded_texts, texts = zip(*batch)
 
@@ -200,10 +190,7 @@ def captcha_collate_fn(batch):
         "texts": texts,
     }
 
-
-# =========================
-# Internal helpers
-# =========================
+#Helper to create DataLoader with given dataset and parameters.
 def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool):
     if ds is None or len(ds) == 0:
         return None
@@ -225,11 +212,7 @@ def _safe_len(ds):
         return len(ds)
     except Exception:
         return 0
-
-
-# =========================
-# 1) TRAIN: provided part2 (train) + synthetic part4 (train)
-# =========================
+#Train loaders: provided part2 (train) + synthetic part4 (train)
 def load_train_loaders(
     *,
     provided_root: str = "./data/cv_dataset",
@@ -263,9 +246,7 @@ def load_train_loaders(
     return {"provided_p2": dl_p2, "synthetic_p4": dl_s4, "both_concat": both}
 
 
-# =========================
-# 2) VAL: provided part2 (val) + synthetic part4 (val)
-# =========================
+#Validation loaders: provided part2 (val) + synthetic part4 (val)
 def load_val_loaders(
     *,
     provided_root: str = "./data/cv_dataset",
@@ -298,10 +279,7 @@ def load_val_loaders(
     return {"provided_p2": dl_p2, "synthetic_p4": dl_s4, "both_concat": both}
 
 
-# =========================
-# 3) TEST (labeled): ONLY synthetic part4 (test)
-#    (provided/part2 test has NO labels → moved to unlabeled function below)
-# =========================
+#test data with labels - just synthetic p4 !
 def load_test_loaders_labeled(
     *,
     synth_root: str = "./data/synth_dataset",
@@ -324,9 +302,7 @@ def load_test_loaders_labeled(
     return {"synthetic_p4": dl_s4, "both_concat": None}
 
 
-# =========================
-# 4) TEST (unlabeled provided): provided parts 2, 3 & 4 (image-only if no labels)
-# =========================
+#Unlabeled test stuff - for part 2,3,4.
 def load_test_loaders_unlabeled_provided(
     *,
     provided_root: str = "./data/cv_dataset",
@@ -357,9 +333,7 @@ def load_test_loaders_unlabeled_provided(
     return {"provided_p2": dl_p2, "provided_p3": dl_p3, "provided_p4": dl_p4, "both_concat": both}
 
 
-# =========================
-# (optional) quick CLI smoke-test
-# =========================
+# Example usage (for testing purposes) (Optional)
 if __name__ == "__main__":
     # Train loaders
     train = load_train_loaders(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2)

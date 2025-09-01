@@ -32,10 +32,7 @@ warnings.filterwarnings(
     category=UserWarning,
     module="torch.nn.modules.transformer",
 )
-
-# =========================
 # Hardcoded training config
-# =========================
 @dataclass(frozen=True)
 class TrainConfig:
     # data
@@ -71,10 +68,7 @@ class TrainConfig:
 
 CFG = TrainConfig()
 
-
-# =========================
 # Utilities
-# =========================
 def _save_checkpoint(model: nn.Module, optimizer: torch.optim.Optimizer, step: int, path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     torch.save({"step": step, "model": model.state_dict(), "optimizer": optimizer.state_dict()}, path)
@@ -114,9 +108,7 @@ def _get_rank() -> int:
 def _is_main_process() -> bool:
     return _get_rank() == 0
 
-# =========================
 # Trainer
-# =========================
 class Trainer:
     def __init__(self, cfg: TrainConfig = CFG) -> None:
         self.cfg = cfg
