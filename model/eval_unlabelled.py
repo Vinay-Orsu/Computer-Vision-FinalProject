@@ -83,7 +83,6 @@ def main() -> None:
         batch_size=CFG.batch_size,
         num_workers=CFG.num_workers,
         pin_memory=CFG.pin_memory,
-        max_items=CFG.max_items,
     )
 
     # Load model; we will call it directly since MainModel.forward returns logits [N, T, C]

@@ -64,18 +64,15 @@ class CAPTCHADatasetUnlabelled(Dataset):
         self,
         root: str,
         part: str,
-        vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
     ):
         self.root = Path(root)
         self.part = part
         self.split = "test"
-        self.vocabulary = vocabulary
-        self.char_to_idx = {c: i for i, c in enumerate(vocabulary)}
 
         self._img_dir = images_dir(self.root, self.part, self.split)
         self._labels_file = labels_path(self.root, self.part, self.split)
 
-        self.samples: List[Tuple[str, str, str]] = []  # (mode, image_id, text)
+        self.samples: List[Tuple[str, str]] = []  # (image_id, text)
 
         if self._labels_file.exists():
             raise FileExistsError(f"Found labels.json {self._labels_file} for unlabelled dataset.")
@@ -85,21 +82,17 @@ class CAPTCHADatasetUnlabelled(Dataset):
 
         paths = [p for p in self._img_dir.iterdir() if p.is_file() and p.suffix.lower() in self.IMG_EXTS]
         for p in sorted(paths):
-            self.samples.append(("image_only", p.name, ""))
+            self.samples.append((p.name, ""))
         print(f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images")
 
     def __len__(self) -> int:
         return len(self.samples)
 
-    def _encode(self, text: str) -> List[int]:
-        return [self.char_to_idx[c] for c in text if c in self.char_to_idx]
-
     def __getitem__(self, idx: int):
-        mode, image_id, text = self.samples[idx]
+        image_id, text = self.samples[idx]
         img_path = resolve_image_path(self._img_dir, image_id)
         img = Image.open(img_path).convert("RGB")
-        encoded = self._encode(text) if mode == "labeled" else []
-        return img, encoded, text
+        return img, text
 
 #Collate function for DataLoader to handle batches of images and variable-length texts.
 def captcha_collate_fn(batch):
