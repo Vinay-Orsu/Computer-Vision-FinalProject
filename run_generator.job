@@ -1,0 +1,18 @@
+#!/bin/bash -l
+#SBATCH --job-name=gen_alex_no_tmp
+#SBATCH --partition=a40                 # or a100
+#SBATCH --gres=gpu:a40:1                # Alex: resources allocated per GPU
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16              # Alex: 16 CPU cores per GPU
+#SBATCH --time=08:00:00
+#SBATCH --output=logs/gen_%x_%j.out
+
+### -------- Modules & Env --------
+module purge
+module load python                      # Conda provided via this module on Alex
+conda activate cv                     # uncomment if you use a conda env
+
+set -x
+srun --cpu-bind=cores python3 data/generator.py
+set +x
