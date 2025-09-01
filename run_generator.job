@@ -5,8 +5,8 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16              # Alex: 16 CPU cores per GPU
-#SBATCH --time=08:00:00
-#SBATCH --output=logs/gen_%x_%j.out
+#SBATCH --time=00:30:00
+#SBATCH --output=gen_%x_%j.out
 
 ### -------- Modules & Env --------
 module purge
