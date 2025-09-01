@@ -10,6 +10,7 @@ from multiprocessing import Pool, cpu_count
 from tqdm import tqdm
 from dotenv import load_dotenv
 from PIL import Image
+from matplotlib import font_manager
 
 from util import (
     solid_bg,
@@ -83,21 +84,52 @@ NEG_GAP_FRAC = 0.35  # how much chars can overlap
 POS_GAP_FRAC = 0.15
 
 # Fonts
-BASE_FONTS = [
-    "DejaVuSans.ttf",
+INSTALLED_FONTS = {os.path.basename(f) for f in font_manager.findSystemFonts()}
+
+BASE_FONTS = INSTALLED_FONTS.intersection({"DejaVuSans.ttf",
     "DejaVuSerif.ttf",
     "LiberationSans-Regular.ttf",
     "LiberationSerif-Regular.ttf",
     "Arial.ttf",
     "Times New Roman.ttf",
-]
-CHALLENGING_FONTS = ["Impact.ttf", "Courier New.ttf", "Comic Sans MS.ttf"]
-ALL_FONTS = BASE_FONTS + CHALLENGING_FONTS
+    "Calibri.ttf",
+    "Georgia.ttf",
+    "Verdana.ttf",
+    "NotoSans-Regular.ttf",
+    "NotoSerif-Regular.ttf",
+    "Ubuntu-R.ttf",
+    "FreeMono.ttf",
+    "Carlito-Regular.ttf",
+    "Cousine-Regular.ttf",
+})
+
+
+CHALLENGING_FONTS = INSTALLED_FONTS.intersection({"Impact.ttf",
+    "Courier New.ttf",
+    "Comic Sans MS.ttf",
+    "Trebuchet MS.ttf",
+    "Tahoma.ttf",
+    "Consolas.ttf",
+    "Segoe UI.ttf",
+    "FreeMono.ttf",
+    # Script Fonts
+    "BrushScriptMT.ttf",
+    "LucidaHandwriting.ttf",
+    "EdwardianScript.ttf",
+    # Blackletter Fonts
+    "Fraktur.ttf",
+    "Textura.ttf",
+    "Schwabacher.ttf",
+    # Display Fonts
+    "Bauhaus93.ttf",
+    "Jokerman.ttf",
+    "Ravie.ttf"})
+
+ALL_FONTS = list(BASE_FONTS.union(CHALLENGING_FONTS))
 
 # The font size in terms of the height of the image.
 # 0.1 -> 10% of the image height.
 FONT_SIZE = (0.15, 0.75)
-
 
 # Pipelines
 GLYPH_PIPELINE = Compose(
@@ -134,7 +166,6 @@ FINAL_PIPELINE = Compose(
         Jitter(p=0.60),
     ]
 )
-
 
 # Core Composition
 def _ann(poly, x, y, ch) -> Dict:

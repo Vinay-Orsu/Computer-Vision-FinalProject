@@ -163,15 +163,8 @@ def try_font(size: int, pool: List[str]) -> ImageFont.ImageFont:
         return ImageFont.load_default()
 
     # choose order
-    order = list(pool)
-    _GLOBAL_RNG.shuffle(order)
-
-    for fn in order:
-        try:
-            return _load_ttf(fn, size)
-        except OSError:
-            continue
-    return ImageFont.load_default()
+    choice = random.choice(pool)
+    return _load_ttf(choice, size)
 
 
 def render_glyph(ch, canvas_h, *, rot_deg, shear_max, font_pool, min_size=0.1, max_size=0.7, alpha=255):
