@@ -59,8 +59,9 @@ MARGIN_PX = 10
 
 # Lines
 LINE_COUNT_RANGE = (1, 2)
-LINE_WIDTH_RANGE = (2, 5)
-LINE_ALPHA_RANGE = (140, 220)
+LINE_WIDTH_RANGE = (2, 8)
+LINE_ALPHA_RANGE = (140, 255)
+LINE_LENGTH_RANGE = (200, 600)
 
 # Circles
 CIRCLE_COUNT_RANGE = (2, 4)
@@ -97,17 +98,6 @@ ALL_FONTS = BASE_FONTS + CHALLENGING_FONTS
 # Pipelines
 GLYPH_PIPELINE = Compose(
     [
-        LineDistractors(
-            count_range=LINE_COUNT_RANGE,
-            width_range=LINE_WIDTH_RANGE,
-            alpha_range=LINE_ALPHA_RANGE,
-            p=P_LINES,
-        ),
-        CircleDistractors(
-            count_range=CIRCLE_COUNT_RANGE,
-            radius_range=CIRCLE_RADIUS_RANGE,
-            p=P_CIRCLES,
-        ),
         SymbolDistractors(
             count_range=SYMBOL_COUNT_RANGE,
             font_pool=ALL_FONTS,
@@ -115,6 +105,18 @@ GLYPH_PIPELINE = Compose(
             rot_deg=ROT_DEG_LARGE,
             shear_max=SHEAR_MAX,
             p=P_SYMBOLS,
+        ),
+        LineDistractors(
+            count_range=LINE_COUNT_RANGE,
+            width_range=LINE_WIDTH_RANGE,
+            alpha_range=LINE_ALPHA_RANGE,
+            line_length_range=LINE_LENGTH_RANGE,
+            p=P_LINES,
+        ),
+        CircleDistractors(
+            count_range=CIRCLE_COUNT_RANGE,
+            radius_range=CIRCLE_RADIUS_RANGE,
+            p=P_CIRCLES,
         ),
     ]
 )

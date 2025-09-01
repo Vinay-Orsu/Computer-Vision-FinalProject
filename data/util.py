@@ -266,39 +266,70 @@ class Compose:
         return img
 
 
-# Glyph-layer distractor strategies
 class LineDistractors(Transform):
-    #Draw random lines on the image as distractors.
+    """
+    Draw random straight lines on an RGBA image as distractors.
+
+    count_range: inclusive number of lines to draw
+    width_range: inclusive line width in pixels (>= 1)
+    alpha_range: inclusive alpha 0..255
+    line_length_range: inclusive pixel length of each line
+    """
 
     def __init__(
         self,
         count_range: Tuple[int, int],
         width_range: Tuple[int, int],
         alpha_range: Tuple[int, int],
+        line_length_range: Tuple[int, int],
         p: float = 1.0,
     ):
         super().__init__(p)
         self.count_range = count_range
         self.width_range = width_range
         self.alpha_range = alpha_range
+        self.line_length_range = line_length_range
 
     def __call__(self, img_rgba: Image.Image) -> Image.Image:
-        img_w, img_h = img_rgba.size
-        overlay = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(overlay)
-        for _ in range(random.randint(*self.count_range)):
-            x0 = random.randint(-img_w // 4, img_w + img_w // 4)
-            y0 = random.randint(0, img_h)
-            x1 = random.randint(-img_w // 4, img_w + img_w // 4)
-            y1 = random.randint(0, img_h)
-            w = random.randint(*self.width_range)
-            col = (
-                random.randint(0, 255),
-                random.randint(0, 255),
-                random.randint(0, 255),
-                random.randint(*self.alpha_range),
+        w, h = img_rgba.size
+        if w == 0 or h == 0:
+            return img_rgba
+
+        rng = np.random.default_rng()
+        n = rng.integers(self.count_range[0], self.count_range[1] + 1)
+
+        if n <= 0:
+            return img_rgba
+
+        # Bulk-generate start points, angles, lengths, widths, colors
+        x0 = rng.integers(0, w, size=n)
+        y0 = rng.integers(0, h, size=n)
+
+        angles = rng.random(n) * (2.0 * math.pi)
+        lengths = rng.integers(self.line_length_range[0], self.line_length_range[1] + 1, size=n)
+
+        x1 = (x0 + np.cos(angles) * lengths).astype(np.int32)
+        y1 = (y0 + np.sin(angles) * lengths).astype(np.int32)
+        x1 = np.clip(x1, 0, w - 1)
+        y1 = np.clip(y1, 0, h - 1)
+
+        widths = rng.integers(self.width_range[0], self.width_range[1] + 1, size=n)
+        widths = np.maximum(widths, 1)
+
+        rgb = rng.integers(0, 256, size=(n, 3), dtype=np.uint8)
+        alpha = rng.integers(self.alpha_range[0], self.alpha_range[1] + 1, size=n, dtype=np.uint8)
+
+        overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+
+        # Draw each line. Drawing itself is not vectorized in PIL.
+        for i in range(n):
+            draw.line(
+                (int(x0[i]), int(y0[i]), int(x1[i]), int(y1[i])),
+                fill=(int(rgb[i, 0]), int(rgb[i, 1]), int(rgb[i, 2]), int(alpha[i])),
+                width=int(widths[i]),
             )
-            d.line([(x0, y0), (x1, y1)], fill=col, width=w)
+
         img_rgba.alpha_composite(overlay)
         return img_rgba
 
