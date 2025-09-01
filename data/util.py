@@ -164,9 +164,9 @@ def try_font(size, pool):
     return ImageFont.load_default()
 
 
-def render_glyph(ch, canvas_h, *, rot_deg, shear_max, font_pool, alpha=255):
+def render_glyph(ch, canvas_h, *, rot_deg, shear_max, font_pool, min_size=0.1, max_size=0.7, alpha=255):
     #Render a single glyph with random rotation and shear.
-    size = random.randint(int(0.5 * canvas_h), int(0.8 * canvas_h))
+    size = random.randint(int(min_size * canvas_h), int(max_size * canvas_h))
     font = try_font(size, font_pool)
 
     # measure

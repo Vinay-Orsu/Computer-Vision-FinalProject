@@ -94,6 +94,10 @@ BASE_FONTS = [
 CHALLENGING_FONTS = ["Impact.ttf", "Courier New.ttf", "Comic Sans MS.ttf"]
 ALL_FONTS = BASE_FONTS + CHALLENGING_FONTS
 
+# The font size in terms of the height of the image.
+# 0.1 -> 10% of the image height.
+FONT_SIZE = (0.15, 0.75)
+
 
 # Pipelines
 GLYPH_PIPELINE = Compose(
@@ -153,6 +157,8 @@ def compose_probabilistic(text_str: str, height: int, width: int):
             glyph, poly = render_glyph(
                 ch,
                 height,
+                min_size=FONT_SIZE[0],
+                max_size=FONT_SIZE[1],
                 rot_deg=rot_deg,
                 shear_max=SHEAR_MAX,
                 font_pool=ALL_FONTS,
@@ -202,6 +208,8 @@ def compose_probabilistic(text_str: str, height: int, width: int):
             glyph, poly = render_glyph(
                 ch,
                 height,
+                min_size=FONT_SIZE[0],
+                max_size=FONT_SIZE[1],
                 rot_deg=rot_deg,
                 shear_max=SHEAR_MAX,
                 font_pool=ALL_FONTS,
@@ -280,7 +288,7 @@ def generate_image(args):
 
 # Main
 if __name__ == "__main__":
-    set_seed(42)
+    set_seed(9874561)
     root_path = DATASET_ROOT / PART
     _write_split(root_path, "train", NUM_TRAIN, with_labels=True)
     _write_split(root_path, "test", NUM_TEST, with_labels=True)
