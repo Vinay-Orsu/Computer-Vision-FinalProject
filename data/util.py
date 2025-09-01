@@ -1,6 +1,8 @@
 """Utils for the synth dataset generatation"""
 
 from __future__ import annotations
+
+import io
 import json
 from dataclasses import dataclass
 import math
@@ -157,8 +159,6 @@ def _load_ttf(path: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(path, size)
 
 def try_font(size: int, pool: List[str]) -> ImageFont.ImageFont:
-    # Try a random font first, then the pool. Cache each load.
-    # Note: falls back to default if all fail.
     if not pool:
         return ImageFont.load_default()
 
