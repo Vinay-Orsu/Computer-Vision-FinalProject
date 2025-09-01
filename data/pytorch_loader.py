@@ -19,9 +19,6 @@ class CAPTCHADatasetLabeled(Dataset):
         part: str,
         split: str,
         vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-        max_items: Optional[int] = None,
-        max_items_per_split: Optional[Dict[str, int]] = None,
-        strict_missing: bool = True,
         drop_missing_images: bool = True,
     ):
         self.root = Path(root)
@@ -35,10 +32,7 @@ class CAPTCHADatasetLabeled(Dataset):
 
         if not self._labels_file.exists():
             msg = f"[labeled-only] Missing labels.json at {self._labels_file}"
-            if strict_missing:
-                raise FileNotFoundError(msg)
-            else:
-                print("Warning:", msg)
+            raise FileNotFoundError(msg)
 
         rows = load_labels(self._labels_file) if self._labels_file.exists() else []
         samples: List[Tuple[str, str]] = []  # (image_id, text)
@@ -56,17 +50,6 @@ class CAPTCHADatasetLabeled(Dataset):
                     continue
                 else:
                     raise
-
-        cap = None
-        if max_items_per_split and self.split in max_items_per_split:
-            cap = int(max_items_per_split[self.split])
-        elif max_items is not None:
-            cap = int(max_items)
-        if cap is not None and cap >= 0 and len(samples) > cap:
-            rng = np.random.default_rng()
-            idx = rng.permutation(len(samples))[:cap]
-            samples = [samples[i] for i in idx]
-            print(f"[labeled-only] Capped {self.part}/{self.split} to {len(samples)} items")
 
         self.samples = samples
         print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split}")
@@ -88,15 +71,13 @@ class CAPTCHADatasetLabeled(Dataset):
 
 #Dataset for test splits which may have labeled or unlabeled data.
 class CAPTCHADatasetTest(Dataset):
-    IMG_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"}
+    IMG_EXTS = {".png", ".jpg", ".jpeg"}
 
     def __init__(
         self,
         root: str,
         part: str,
         vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-        max_items: Optional[int] = None,
-        seed: int = 123,
     ):
         self.root = Path(root)
         self.part = part
@@ -130,12 +111,6 @@ class CAPTCHADatasetTest(Dataset):
                 for p in sorted(paths):
                     self.samples.append(("image_only", p.name, ""))
             print(f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images")
-
-        if max_items is not None and len(self.samples) > max_items:
-            rng = np.random.default_rng(seed)
-            idx = rng.permutation(len(self.samples))[:max_items]
-            self.samples = [self.samples[i] for i in idx]
-            print(f"[test] capped {self.part}/test to {len(self.samples)} items")
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -203,6 +178,7 @@ def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shu
         pin_memory=pin_memory,
     )
 
+
 def _safe_len(ds):
     try:
         if ds is None:
@@ -212,6 +188,8 @@ def _safe_len(ds):
         return len(ds)
     except Exception:
         return 0
+
+
 #Train loaders: provided part2 (train) + synthetic part4 (train)
 def load_train_loaders(
     *,
@@ -220,19 +198,13 @@ def load_train_loaders(
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
-    max_items: Optional[int] = None,
-    max_items_per_split: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Optional[DataLoader]]:
     """Returns separate train loaders and a concatenated one (if both exist)."""
     p2_train = CAPTCHADatasetLabeled(
         root=provided_root, part="part2", split="train",
-        max_items=max_items, max_items_per_split=max_items_per_split,
-        strict_missing=True,
     )
     s4_train = CAPTCHADatasetLabeled(
         root=synth_root, part="part4", split="train",
-        max_items=max_items, max_items_per_split=max_items_per_split,
-        strict_missing=True,
     )
     dl_p2 = _make_loader(p2_train, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=True)
     dl_s4 = _make_loader(s4_train, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=True)
@@ -254,18 +226,12 @@ def load_val_loaders(
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
-    max_items: Optional[int] = None,
-    max_items_per_split: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Optional[DataLoader]]:
     p2_val = CAPTCHADatasetLabeled(
         root=provided_root, part="part2", split="val",
-        max_items=max_items, max_items_per_split=max_items_per_split,
-        strict_missing=True,
     )
     s4_val = CAPTCHADatasetLabeled(
         root=synth_root, part="part4", split="val",
-        max_items=max_items, max_items_per_split=max_items_per_split,
-        strict_missing=True,
     )
     dl_p2 = _make_loader(p2_val, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
     dl_s4 = _make_loader(s4_val, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
@@ -286,14 +252,9 @@ def load_test_loaders_labeled(
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
-    max_items: Optional[int] = None,
-    max_items_per_split: Optional[Dict[str, int]] = None,
-    seed: int = 123,
 ) -> Dict[str, Optional[DataLoader]]:
     s4_test = CAPTCHADatasetLabeled(
         root=synth_root, part="part4", split="test",
-        max_items=max_items, max_items_per_split=max_items_per_split,
-        strict_missing=True,
     )
     dl_s4 = _make_loader(s4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
 
@@ -309,11 +270,10 @@ def load_test_loaders_unlabeled_provided(
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
-    max_items: Optional[int] = None,
 ) -> Dict[str, Optional[DataLoader]]:
-    p2_test = CAPTCHADatasetTest(root=provided_root, part="part2", max_items=max_items)
-    p3_test = CAPTCHADatasetTest(root=provided_root, part="part3", max_items=max_items)
-    p4_test = CAPTCHADatasetTest(root=provided_root, part="part4", max_items=max_items)
+    p2_test = CAPTCHADatasetTest(root=provided_root, part="part2")
+    p3_test = CAPTCHADatasetTest(root=provided_root, part="part3")
+    p4_test = CAPTCHADatasetTest(root=provided_root, part="part4")
 
     dl_p2 = _make_loader(p2_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
     dl_p3 = _make_loader(p3_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
