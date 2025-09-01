@@ -4,8 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 import math
-from functools import cache, lru_cache
-from idlelib.browser import file_open
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Tuple, Optional
 import random
@@ -162,6 +161,7 @@ def try_font(size: int, pool: List[str]) -> ImageFont.ImageFont:
     # Note: falls back to default if all fail.
     if not pool:
         return ImageFont.load_default()
+
     # choose order
     order = list(pool)
     _GLOBAL_RNG.shuffle(order)
