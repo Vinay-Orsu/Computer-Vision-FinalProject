@@ -32,5 +32,5 @@ DEST_TAR="$DEST_DIR/synth_dataset.tar"
 srun --cpu-bind=cores python3 data/generator.py
 
 ### -------- Package & move --------
-tar -C "$SCRATCH" -cf "$DEST_TAR" .
+tar -C "$SCRATCH/synth_dataset" -cf "$DEST_TAR" .
 echo "[INFO] Saved dataset to $DEST_TAR"
