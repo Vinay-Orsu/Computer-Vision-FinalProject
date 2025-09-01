@@ -4,12 +4,28 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 import math
+from functools import cache, lru_cache
+from idlelib.browser import file_open
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, Optional
 import random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
+
+# ---------------------------
+# Randomness (single fast RNG)
+# ---------------------------
+_GLOBAL_RNG: np.random.Generator = np.random.default_rng()
+
+def set_seed(seed: Optional[int]) -> None:
+    """Set seed for reproducibility."""
+    global _GLOBAL_RNG
+    if seed is None:
+        return
+    _GLOBAL_RNG = np.random.default_rng(seed)
+    # Also seed legacy NumPy global if some code still uses it
+    np.random.seed(seed)
 
 # Data containers
 @dataclass(frozen=True)
@@ -35,18 +51,20 @@ class Sample:
         }
 
 
+
+# ---------------------------
+# Paths / IO
+# ---------------------------
+
 def labels_path(dataset_root: Path, part: str, split: str) -> Path:
-    #Path to labels.json for given dataset part and split.
     return dataset_root / part / split / "labels.json"
 
 
 def images_dir(dataset_root: Path, part: str, split: str) -> Path:
-    #Path to images/ directory for given dataset part and split.
     return dataset_root / part / split / "images"
 
 
 def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
-    """Load and validate labels.json file."""
     if not labels_file.exists():
         raise FileNotFoundError(f"labels.json not found at: {labels_file}")
     try:
@@ -56,61 +74,41 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
         raise ValueError(f"Failed to parse JSON at {labels_file}: {e}") from e
 
     if not isinstance(data, list):
-        raise ValueError(
-            "labels.json is expected to be a JSON array of entries."
-        )
+        raise ValueError("labels.json is expected to be a JSON array of entries.")
     if len(data) == 0:
         raise ValueError("labels.json appears to be empty.")
     return data
 
 
 def resolve_image_path(images_dir: Path, image_id: str) -> Path:
-    #Resolve an image path whether image_id includes an extension or not.
-    #Tries the exact name first, then common extensions, then a glob on the stem.
     images_dir = Path(images_dir)
-    # 1) exact as given
     exact = images_dir / image_id
     if exact.exists():
         return exact
 
     p = Path(image_id)
     stem, suffix = p.stem, p.suffix.lower()
+    file_extensions = (".png", ".jpg", ".jpeg")
 
-    exts = [".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"]
-
-    # 2) if an extension was provided, try that and also common variants on the stem
     if suffix:
         cand = images_dir / f"{stem}{suffix}"
         if cand.exists():
             return cand
-        for ext in exts:
+        for ext in file_extensions:
             cand = images_dir / f"{stem}{ext}"
             if cand.exists():
                 return cand
     else:
-        # 3) no extension given: try common ones
-        for ext in exts:
+        for ext in file_extensions:
             cand = images_dir / f"{image_id}{ext}"
             if cand.exists():
                 return cand
 
-    # 4) last resort: glob stem.*
     matches = list(images_dir.glob(stem + ".*"))
     if matches:
         return matches[0]
 
-    raise FileNotFoundError(
-        f"Image not found for image_id '{image_id}': {images_dir / image_id}"
-    )
-
-
-# Randomness / backgrounds / text
-def set_seed(seed: int | None):
-    #Set random seed for reproducibility.
-    if seed is None:
-        return
-    random.seed(seed)
-    np.random.seed(seed)
+    raise FileNotFoundError(f"Image not found for image_id '{image_id}': {images_dir / image_id}")
 
 
 def rand_bg_color():
@@ -151,14 +149,26 @@ def shear_points(points, kx):
     #Apply shear transformation to a set of points.
     return points @ np.array([[1.0, kx], [0.0, 1.0]], dtype=np.float32).T
 
+# ---------------------------
+# Font helpers (cached)
+# ---------------------------
 
-def try_font(size, pool):
-    #Try to load a font from the pool, falling back to default.
-    # Try a random font first, then fall back across the pool, then default
-    candidates = [random.choice(pool)] + pool
-    for fn in candidates:
+@lru_cache(maxsize=2048)
+def _load_ttf(path: str, size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(path, size)
+
+def try_font(size: int, pool: List[str]) -> ImageFont.ImageFont:
+    # Try a random font first, then the pool. Cache each load.
+    # Note: falls back to default if all fail.
+    if not pool:
+        return ImageFont.load_default()
+    # choose order
+    order = list(pool)
+    _GLOBAL_RNG.shuffle(order)
+
+    for fn in order:
         try:
-            return ImageFont.truetype(fn, size)
+            return _load_ttf(fn, size)
         except OSError:
             continue
     return ImageFont.load_default()
@@ -242,11 +252,13 @@ def annotation_from_poly(
     }
 
 
-# Transformation Pipeline
+
+# ---------------------------
+# Transformation pipeline
+# ---------------------------
+
 @dataclass
 class Transform:
-    #Base Strategy: override __call__ in subclasses.
-
     p: float = 1.0  # Application probability
 
     def __call__(self, img: Image.Image) -> Image.Image:
@@ -254,14 +266,14 @@ class Transform:
 
 
 class Compose:
-    #Compose multiple Transform strategies in order.
-
     def __init__(self, transforms: List[Transform]):
         self.transforms = transforms
 
     def __call__(self, img: Image.Image) -> Image.Image:
+        rng = _GLOBAL_RNG
         for t in self.transforms:
-            if random.random() < getattr(t, "p", 1.0):
+            # faster than Python's random.random
+            if float(rng.random()) < getattr(t, "p", 1.0):
                 img = t(img)
         return img
 
@@ -295,29 +307,28 @@ class LineDistractors(Transform):
         if w == 0 or h == 0:
             return img_rgba
 
-        rng = np.random.default_rng()
-        n = rng.integers(self.count_range[0], self.count_range[1] + 1)
+        n = _GLOBAL_RNG.integers(self.count_range[0], self.count_range[1] + 1)
 
         if n <= 0:
             return img_rgba
 
         # Bulk-generate start points, angles, lengths, widths, colors
-        x0 = rng.integers(0, w, size=n)
-        y0 = rng.integers(0, h, size=n)
+        x0 = _GLOBAL_RNG.integers(0, w, size=n)
+        y0 = _GLOBAL_RNG.integers(0, h, size=n)
 
-        angles = rng.random(n) * (2.0 * math.pi)
-        lengths = rng.integers(self.line_length_range[0], self.line_length_range[1] + 1, size=n)
+        angles = _GLOBAL_RNG.random(n) * (2.0 * math.pi)
+        lengths = _GLOBAL_RNG.integers(self.line_length_range[0], self.line_length_range[1] + 1, size=n)
 
         x1 = (x0 + np.cos(angles) * lengths).astype(np.int32)
         y1 = (y0 + np.sin(angles) * lengths).astype(np.int32)
         x1 = np.clip(x1, 0, w - 1)
         y1 = np.clip(y1, 0, h - 1)
 
-        widths = rng.integers(self.width_range[0], self.width_range[1] + 1, size=n)
+        widths = _GLOBAL_RNG.integers(self.width_range[0], self.width_range[1] + 1, size=n)
         widths = np.maximum(widths, 1)
 
-        rgb = rng.integers(0, 256, size=(n, 3), dtype=np.uint8)
-        alpha = rng.integers(self.alpha_range[0], self.alpha_range[1] + 1, size=n, dtype=np.uint8)
+        rgb = _GLOBAL_RNG.integers(0, 256, size=(n, 3), dtype=np.uint8)
+        alpha = _GLOBAL_RNG.integers(self.alpha_range[0], self.alpha_range[1] + 1, size=n, dtype=np.uint8)
 
         overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay)
@@ -390,10 +401,12 @@ class SymbolDistractors(Transform):
 
     def __call__(self, img_rgba: Image.Image) -> Image.Image:
         img_w, img_h = img_rgba.size
-        for _ in range(random.randint(*self.count_range)):
-            ch = random.choice(self.chars)
+        count = random.randint(*self.count_range)
+        chars = random.choices(self.chars, k=count)
+
+        for char in chars:
             glyph, _ = render_glyph(
-                ch,
+                char,
                 img_h,
                 rot_deg=self.rot_deg,
                 shear_max=self.shear_max,
@@ -404,6 +417,7 @@ class SymbolDistractors(Transform):
             x = random.randint(-gw // 2, img_w - 1)
             y = random.randint(-gh // 2, img_h - 1)
             img_rgba.alpha_composite(glyph, (x, y))
+
         return img_rgba
 
 
@@ -412,9 +426,7 @@ def _add_image_noise(np_img, gauss_std=None, sp_prob=0.0):
     #Add Gaussian and/or salt & pepper noise to a numpy image array.
     out = np_img.astype(np.float32)
     if gauss_std and gauss_std > 0:
-        out += np.random.normal(0.0, gauss_std, size=out.shape).astype(
-            np.float32
-        )
+        out += _GLOBAL_RNG.normal(0.0, gauss_std, size=out.shape).astype(np.float32)
     if sp_prob and sp_prob > 0:
         mask = np.random.rand(*out.shape[:2])
         out[mask < (sp_prob / 2)] = 0

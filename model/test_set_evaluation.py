@@ -27,7 +27,6 @@ If your model uses a non-standard CTC blank index, set it explicitly:
 By default, the script tries to auto-detect a blank index from the model, else assumes the last logit class.
 """
 
-import argparse
 import os
 import time
 from dataclasses import dataclass
@@ -135,7 +134,6 @@ def ctc_greedy_decode_to_str(
         return out
 
 # Evaluation core
-
 def evaluate(cfg: EvalConfig) -> None:
     device = torch.device(cfg.device or ("cuda" if torch.cuda.is_available() else "cpu"))
 

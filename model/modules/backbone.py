@@ -4,7 +4,6 @@ from model.modules.residual_convolution import ResidualConv
 from model.modules.residual_deformable_convolution import ResidualDeformableConvolutionModule
 from model.modules.triplet_attention import TripletAttention
 
-
 class Backbone(torch.nn.Module):
     """
     Four-stage backbone for downsampling and feature extraction.
