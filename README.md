@@ -21,8 +21,8 @@ Contains IDE configuration files for JetBrains IDEs (e.g., PyCharm).
 - **loader.py**  
   Loads dataset samples and metadata, providing utilities for random or specific sample retrieval.
 
-- **util.py**  
-  Utility functions and data structures for sample representation, image manipulation, and randomization.
+- **util/**  
+  Utility package and data structures for sample representation, image manipulation, and randomization (split from the former `util.py`).
 
 - **cv_dataset/**, **synth_dataset/**  
   Placeholder directories for storing real and synthetic datasets.
@@ -80,7 +80,7 @@ Contains project proposal PDFs from team members.
 - RLion Optimizer: [`model/rlion_optimizer.py`](model/rlion_optimizer.py)
 - Triplet Attention: [`model/triplet_attention.py`](model/modules/triplet_attention.py)
 - Backbone & Modules: [`model/modules/`](model/modules/)
-- Data Utilities: [`data/util.py`](data/util.py), [`data/loader.py`](data/loader.py), [`data/generator.py`](data/generator.py)
+- Data Utilities: [`data/util/`](data/util/), [`data/loader.py`](data/loader.py), [`data/generator.py`](data/generator.py)
 
 ------END OF DETAILS --------
 

@@ -33,9 +33,9 @@ load_dotenv()  # take environment variables from .env.
 DATASET_ROOT = Path(os.getenv("SYNTH_ROOT", "./data/synth_dataset"))
 PART = "part4"
 
-NUM_TRAIN = 60000
-NUM_TEST = 10000
-NUM_VAL = 10000
+NUM_TRAIN = 10
+NUM_TEST = 10
+NUM_VAL = 10
 
 W, H = 640, 160
 ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
