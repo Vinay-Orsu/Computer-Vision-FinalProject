@@ -57,7 +57,7 @@ class CAPTCHADatasetLabeled(Dataset):
         return img, encoded, text
 
 #Dataset for test splits which may have labeled or unlabeled data.
-class CAPTCHADatasetTest(Dataset):
+class CAPTCHADatasetUnlabelled(Dataset):
     IMG_EXTS = {".png", ".jpg", ".jpeg"}
 
     def __init__(
@@ -78,26 +78,15 @@ class CAPTCHADatasetTest(Dataset):
         self.samples: List[Tuple[str, str, str]] = []  # (mode, image_id, text)
 
         if self._labels_file.exists():
-            rows = load_labels(self._labels_file)
-            for row in rows:
-                img_id = str(row.get("image_id", "")).strip()
-                text   = str(row.get("captcha_string", "")).strip()
-                if not img_id:
-                    continue
-                try:
-                    _ = resolve_image_path(self._img_dir, img_id)
-                    self.samples.append(("labeled", img_id, text))
-                except FileNotFoundError:
-                    continue
-            print(f"[test:labeled] {self.root}/{self.part}/test -> {len(self.samples)} samples")
-        else:
-            if not self._img_dir.exists():
-                print(f"Warning: images folder not found: {self._img_dir}")
-            else:
-                paths = [p for p in self._img_dir.iterdir() if p.is_file() and p.suffix.lower() in self.IMG_EXTS]
-                for p in sorted(paths):
-                    self.samples.append(("image_only", p.name, ""))
-            print(f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images")
+            raise FileExistsError(f"Found labels.json {self._labels_file} for unlabelled dataset.")
+
+        if not self._img_dir.exists():
+            print(f"Warning: images folder not found: {self._img_dir}")
+
+        paths = [p for p in self._img_dir.iterdir() if p.is_file() and p.suffix.lower() in self.IMG_EXTS]
+        for p in sorted(paths):
+            self.samples.append(("image_only", p.name, ""))
+        print(f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images")
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -253,9 +242,9 @@ def load_test_loaders_unlabeled_provided(
     num_workers: int = 0,
     pin_memory: bool = False,
 ) -> Dict[str, Optional[DataLoader]]:
-    p2_test = CAPTCHADatasetTest(root=provided_root, part="part2")
-    p3_test = CAPTCHADatasetTest(root=provided_root, part="part3")
-    p4_test = CAPTCHADatasetTest(root=provided_root, part="part4")
+    p2_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part2")
+    p3_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part3")
+    p4_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part4")
 
     dl_p2 = _make_loader(p2_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
     dl_p3 = _make_loader(p3_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
