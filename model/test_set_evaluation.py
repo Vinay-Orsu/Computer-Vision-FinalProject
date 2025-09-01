@@ -51,7 +51,7 @@ class EvalConfig:
     max_items: Optional[int] = None
 
     # model / runtime
-    ckpt: str = "../checkpoints/model_step232500.pt"
+    ckpt: str = "../checkpoints/model_step376857.pt"
     amp: bool = True
     compile: bool = False
     device: Optional[str] = None  # "cuda", "cpu" or None for auto
@@ -201,11 +201,10 @@ def evaluate(cfg: EvalConfig) -> None:
             images = batch["images"].to(device)
             targets = batch["targets"].to(device)
             target_lengths = batch["target_lengths"].to(device)
-            input_lengths = batch["input_lengths"].to(device)
             texts: Tuple[str, ...] = batch["texts"]
 
             with scaler_ctx:
-                logits, model_input_lengths = model.logits_and_lengths(images, input_lengths)  # [N, T, V]
+                logits, model_input_lengths = model.logits_and_lengths(images)  # [N, T, V]
                 log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # [T, N, V]
                 loss = model.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
 

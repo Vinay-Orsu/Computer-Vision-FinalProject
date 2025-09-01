@@ -9,21 +9,14 @@ from model.modules.encoder_head import EncoderHead
 
 
 class MainModel(nn.Module):
-    #Main OCR model for captcha recognition.
-    #ResNet + Triplet Attention + Deformable Conv backbone
-    #-> Height-collapsed Transformer Encoder (2 layers, 4 heads)
-    #-> Linear projection to 36 + 1 classes with CTC loss.
+    """
+    Main OCR model for captcha recognition.
+    Fixed input size: W=640, H=160.
 
-    #Expected batch formats (flexible):
-      #1) (images, targets, target_lengths)
-        #- images: float tensor (B, 3, H, W)
-        #- targets: 1D concatenated LongTensor of all labels in batch
-         #- target_lengths: LongTensor (B,)
-      #2) (images, targets, target_lengths, input_widths)
-         #- input_widths: LongTensor (B,) original image widths before any resizing if you want per sample lengths
-
-    #If input_widths is not provided, input lengths are inferred from the feature map width.
-
+    Pipeline:
+      Backbone -> Height-collapsed Transformer Encoder -> Linear to |V|+1.
+      Training with CTC loss.
+    """
 
     def __init__(
         self,
@@ -37,6 +30,7 @@ class MainModel(nn.Module):
 
         self.vocabulary: List[str] = vocabulary
         self.vocab_size: int = len(vocabulary)
+        # Use the extra class at index |V| as the CTC blank by default
         self.blank_index: int = self.vocab_size if blank_index is None else int(blank_index)
 
         # Backbone and encoder head
@@ -56,82 +50,44 @@ class MainModel(nn.Module):
     # Forward and helpers
     # -------------------------
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        #Forward pass from images to logits.
-        #Returns logits with shape (B, T, C) where C = |V| + 1.
-
-        feats = self.backbone(x)
-        logits = self.head(feats, key_padding_mask=None)
+        """
+        Forward pass from images to logits.
+        Returns logits with shape (B, T, C) where C = |V| + 1.
+        """
+        feats = self.backbone(x)  # (B, C, H', W')
+        logits = self.head(feats, key_padding_mask=None)  # (B, T, C)
         return logits
 
-    def _compute_key_padding_mask(self, input_lengths: torch.Tensor, max_len: int) -> torch.Tensor:
-        #Returns mask (B, T) with True in padded positions.
-        rng = torch.arange(max_len, device=input_lengths.device).unsqueeze(0)  # (1, T)
-        return rng >= input_lengths.unsqueeze(1)  # (B, T)
-
-    def logits_and_lengths(
-        self,
-        x: torch.Tensor,
-        input_widths: Optional[torch.Tensor] = None,
-        downsample: int = 1,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        #Compute logits and per sample input lengths from images.
-        #If input_widths is None, assumes uniform length from feature map width.
-        #Returns (logits, feat_lengths).
-        feats = self.backbone(x)  # (B, 512, H', W')
+    def logits_and_lengths(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        Compute logits and uniform per-sample sequence lengths from the feature map.
+        Since inputs are fixed size, all lengths equal the feature width Wp.
+        """
+        feats = self.backbone(x)                       # (B, C, H', W')
         B, _C, _Hp, Wp = feats.shape
+        logits = self.head(feats, key_padding_mask=None)  # (B, T=Wp, C)
+        lengths = torch.full((B,), Wp, dtype=torch.long, device=x.device)
+        return logits, lengths
 
-        feat_lengths: torch.Tensor
-        key_padding_mask: Optional[torch.Tensor]
-
-        if input_widths is not None:
-            iw = input_widths.to(device=x.device, dtype=torch.long).clamp_min(1)
-            # Auto-detect: feature lengths vs pixel widths
-            if torch.max(iw) <= Wp:
-                # Already feature lengths, do NOT divide again
-                feat_lengths = iw
-            else:
-                # Pixel widths, convert to feature lengths
-                feat_lengths = torch.div(iw + (downsample - 1), downsample, rounding_mode="floor").clamp_min(1)
-            key_padding_mask = self._compute_key_padding_mask(feat_lengths, Wp)
-        else:
-            feat_lengths = torch.full((B,), Wp, dtype=torch.long, device=x.device)
-            key_padding_mask = None
-
-        logits = self.head(feats, key_padding_mask=key_padding_mask)  # (B, Wp, C)
-        if logits.shape[-1] != self.vocab_size + 1:
-            raise ValueError(
-                f"Head must output |V|+1 classes. Got {logits.shape[-1]}, expected {self.vocab_size + 1}."
-            )
-        return logits, feat_lengths
-
-    # -------------------------
-    # Public API used by training code
-    # -------------------------
     def ctc_step(self, batch):
+        """
+        Compute CTC loss for a batch.
+        Batch formats supported:
+          - (images, targets, target_lengths)
+          - (images, targets, target_lengths, _ignored_input_widths)
+        The fourth element, if present, is ignored because all inputs are fixed size.
+        """
         if len(batch) == 3:
             x, targets, target_lengths = batch
-            logits, model_input_lengths = self.logits_and_lengths(x, None)
         else:
-            x, targets, target_lengths, input_lengths = batch
-            logits, model_input_lengths = self.logits_and_lengths(x, None)
-            model_input_lengths = input_lengths  # use dataloader’s feature lengths
+            x, targets, target_lengths, _ = batch  # input widths ignored
 
-        log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)
-        return self.ctc_loss(log_probs.float(), targets, model_input_lengths, target_lengths)
-
-
-    @torch.no_grad()
-    def greedy_decode(self, x: torch.Tensor) -> List[str]:
-        #Greedy decoding of logits to strings for a batch.
-        logits, _ = self.logits_and_lengths(x)
-        preds = logits.argmax(dim=-1)  # (B, T)
-        results: List[str] = []
-        for row in preds:
-            collapsed = torch.unique_consecutive(row)
-            keep = collapsed != self.blank_index
-            tokens = collapsed[keep].tolist()
-            results.append("".join(self._idx_to_char(t) for t in tokens))
-        return results
+        logits, model_input_lengths = self.logits_and_lengths(x)
+        # CTCLoss expects input shape (T, N, C)
+        log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2).contiguous()
+        return self.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
 
     def _idx_to_char(self, idx: int) -> str:
-        return "" if idx < 0 or idx >= self.vocab_size else self.vocabulary[idx]
+        if 0 <= idx < self.vocab_size:
+            return self.vocabulary[idx]
+        return ""

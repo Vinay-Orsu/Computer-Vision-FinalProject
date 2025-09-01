@@ -45,8 +45,8 @@ class TrainConfig:
     max_items_per_split: Optional[Dict[str, int]] = None
 
     # optimization
-    epochs: int = 50
-    warmup_epochs: int = 5
+    epochs: int = 5
+    warmup_epochs: int = 1
 
     # independent learning rates
     lr_backbone: float = 3e-4
@@ -63,7 +63,7 @@ class TrainConfig:
     # logging and checkpoints
     log_interval: int = int(os.getenv("LOG_INTERVAL", "200"))
     ckpt_dir: str = os.getenv("CKPT_DIR", "./checkpoints")
-    resume_path: Optional[str] = ckpt_dir + "/model_step232500.pt"
+    resume_path: Optional[str] = ckpt_dir + "/model_step373100.pt"
 
 
 CFG = TrainConfig()
@@ -200,7 +200,6 @@ class Trainer:
 
         # torch.compile can be finicky with DDP on some clusters
         if cfg.compile and hasattr(torch, "compile") and not self.distributed:
-            # raw_model = torch.compile(raw_model, mode="reduce-overhead", fullgraph=True)
             raw_model = torch.compile(raw_model, mode="max-autotune-no-cudagraphs", fullgraph=False, dynamic=True)
 
         if self.distributed:
@@ -350,7 +349,7 @@ class Trainer:
 
 
     @torch.inference_mode()
-    def evaluate(self) -> float:
+    def validation_loss(self) -> float:
         self.model.eval()
         total_loss = 0.0
         total_count = 0
@@ -380,7 +379,7 @@ class Trainer:
         for epoch in range(self.cfg.epochs):
             t0 = time.time()
             self._train_one_epoch(epoch)
-            val_loss = self.evaluate()
+            val_loss = self.validation_loss()
             dt = time.time() - t0
             if _is_main_process():
                 print(f"epoch {epoch + 1}/{self.cfg.epochs}  val_loss {val_loss:.4f}  time {dt:.1f}s")
