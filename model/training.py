@@ -7,6 +7,9 @@ import warnings
 from dataclasses import dataclass
 from typing import Optional, Tuple, Dict
 from dotenv import load_dotenv
+
+from model.early_stopper import EarlyStopper
+
 load_dotenv()
 
 import torch
@@ -23,7 +26,6 @@ from data.pytorch_loader import load_train_loaders, load_val_loaders
 from model import lr_schedulers
 from model.main_model import MainModel
 from model.rlion_optimizer import RLion
-from model.torch_util import count_parameters
 
 # Suppress specific noisy upstream warnings (Transformer nested tensor)
 warnings.filterwarnings(
@@ -45,8 +47,12 @@ class TrainConfig:
     max_items_per_split: Optional[Dict[str, int]] = None
 
     # optimization
-    epochs: int = 5
-    warmup_epochs: int = 1
+    epochs: int = 100
+    warmup_epochs: int = 10
+    # 5 epoch early stopping patience.
+    early_stopping_patience: int = 5
+    # Any improvement is good.
+    early_stopping_delta: float = 0.0
 
     # independent learning rates
     lr_backbone: float = 3e-4
@@ -216,7 +222,7 @@ class Trainer:
         self.model_without_ddp = self.model_without_ddp.to(memory_format=torch.channels_last)
 
         if _is_main_process():
-            print(f"Trainable params: {count_parameters(self.model_without_ddp):,}")
+            print(f"Trainable params: {sum(p.numel() for p in self.model_without_ddp.parameters() if p.requires_grad) :,}")
 
         # Optimizer with two param groups: backbone and head
         param_groups = [
@@ -376,15 +382,21 @@ class Trainer:
         return total_loss / max(1, total_count)
 
     def fit(self) -> None:
+        early_stopper = EarlyStopper(self.cfg.early_stopping_patience, self.cfg.early_stopping_delta)
+
         for epoch in range(self.cfg.epochs):
             t0 = time.time()
             self._train_one_epoch(epoch)
             val_loss = self.validation_loss()
+            early_stopper.register_epoch(val_loss)
             dt = time.time() - t0
             if _is_main_process():
                 print(f"epoch {epoch + 1}/{self.cfg.epochs}  val_loss {val_loss:.4f}  time {dt:.1f}s")
                 ckpt_path = os.path.join(self.cfg.ckpt_dir, f"model_step{self.step}.pt")
                 _save_checkpoint(self.model_without_ddp, self.optimizer, self.step, ckpt_path)
+            if early_stopper.should_stop():
+                print("Early stopping activated.")
+                break
         if self.distributed:
             dist.barrier()
 
