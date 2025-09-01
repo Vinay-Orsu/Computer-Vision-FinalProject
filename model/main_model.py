@@ -88,6 +88,4 @@ class MainModel(nn.Module):
         return self.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
 
     def _idx_to_char(self, idx: int) -> str:
-        if 0 <= idx < self.vocab_size:
-            return self.vocabulary[idx]
-        return ""
+        return self.vocabulary[idx] if 0 <= idx < self.vocab_size else ""
