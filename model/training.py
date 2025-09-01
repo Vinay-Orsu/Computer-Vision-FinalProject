@@ -44,8 +44,6 @@ class TrainConfig:
     batch_size: int = int(os.getenv("BATCH_SIZE", "80"))
     num_workers: int = int(os.getenv("NUM_WORKERS", "8"))
     pin_memory: bool = True
-    max_items: Optional[int] = None
-    max_items_per_split: Optional[Dict[str, int]] = None
 
     # optimization
     epochs: int = 150
@@ -145,8 +143,6 @@ class Trainer:
             batch_size=cfg.batch_size,
             num_workers=cfg.num_workers,
             pin_memory=cfg.pin_memory,
-            max_items=cfg.max_items,
-            max_items_per_split=cfg.max_items_per_split,
         )
         val_loaders = load_val_loaders(
             provided_root=cfg.provided_root,
@@ -154,8 +150,6 @@ class Trainer:
             batch_size=cfg.batch_size,
             num_workers=cfg.num_workers,
             pin_memory=cfg.pin_memory,
-            max_items=cfg.max_items,
-            max_items_per_split=cfg.max_items_per_split,
         )
 
         # Prefer concatenated loaders if both sources exist
