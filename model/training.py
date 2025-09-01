@@ -364,9 +364,8 @@ class Trainer:
             images = batch["images"].to(self.device, non_blocking=True).to(memory_format=torch.channels_last)
             targets = batch["targets"].to(self.device, non_blocking=True)
             target_lengths = batch["target_lengths"].to(self.device, non_blocking=True)
-            input_lengths = batch["input_lengths"].to(self.device, non_blocking=True)
 
-            logits, model_input_lengths = self.model_without_ddp.logits_and_lengths(images, input_lengths)  # type: ignore[arg-type]
+            logits, model_input_lengths = self.model_without_ddp.logits_and_lengths(images)
             log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # [T, N, V]
             loss = self.model_without_ddp.ctc_loss(log_probs.float(), targets, model_input_lengths, target_lengths)
 
