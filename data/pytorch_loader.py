@@ -19,7 +19,6 @@ class CAPTCHADatasetLabeled(Dataset):
         part: str,
         split: str,
         vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-        drop_missing_images: bool = True,
     ):
         self.root = Path(root)
         self.part = part
@@ -34,22 +33,12 @@ class CAPTCHADatasetLabeled(Dataset):
             msg = f"[labeled-only] Missing labels.json at {self._labels_file}"
             raise FileNotFoundError(msg)
 
-        rows = load_labels(self._labels_file) if self._labels_file.exists() else []
-        samples: List[Tuple[str, str]] = []  # (image_id, text)
+        rows = load_labels(self._labels_file)
 
-        for row in rows:
-            image_id = str(row.get("image_id", "")).strip()
-            text     = str(row.get("captcha_string", "")).strip()
-            if not image_id:
-                continue
-            try:
-                _ = resolve_image_path(self._img_dir, image_id)
-                samples.append((image_id, text))
-            except FileNotFoundError:
-                if drop_missing_images:
-                    continue
-                else:
-                    raise
+        image_ids = [str(row.get("image_id", "")).strip() for row in rows]
+        texts = [str(row.get("captcha_string", "")).strip() for row in rows]
+
+        samples: List[Tuple[str, str]] = list(zip(image_ids, texts))
 
         self.samples = samples
         print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split}")
@@ -200,12 +189,10 @@ def load_train_loaders(
     pin_memory: bool = False,
 ) -> Dict[str, Optional[DataLoader]]:
     """Returns separate train loaders and a concatenated one (if both exist)."""
-    p2_train = CAPTCHADatasetLabeled(
-        root=provided_root, part="part2", split="train",
-    )
-    s4_train = CAPTCHADatasetLabeled(
-        root=synth_root, part="part4", split="train",
-    )
+
+    p2_train = CAPTCHADatasetLabeled(root=provided_root, part="part2", split="train")
+    s4_train = CAPTCHADatasetLabeled(root=synth_root, part="part4", split="train")
+
     dl_p2 = _make_loader(p2_train, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=True)
     dl_s4 = _make_loader(s4_train, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=True)
 
@@ -227,12 +214,10 @@ def load_val_loaders(
     num_workers: int = 0,
     pin_memory: bool = False,
 ) -> Dict[str, Optional[DataLoader]]:
-    p2_val = CAPTCHADatasetLabeled(
-        root=provided_root, part="part2", split="val",
-    )
-    s4_val = CAPTCHADatasetLabeled(
-        root=synth_root, part="part4", split="val",
-    )
+
+    p2_val = CAPTCHADatasetLabeled(root=provided_root, part="part2", split="val")
+    s4_val = CAPTCHADatasetLabeled( root=synth_root, part="part4", split="val")
+
     dl_p2 = _make_loader(p2_val, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
     dl_s4 = _make_loader(s4_val, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
 
@@ -253,9 +238,8 @@ def load_test_loaders_labeled(
     num_workers: int = 0,
     pin_memory: bool = False,
 ) -> Dict[str, Optional[DataLoader]]:
-    s4_test = CAPTCHADatasetLabeled(
-        root=synth_root, part="part4", split="test",
-    )
+
+    s4_test = CAPTCHADatasetLabeled(root=synth_root, part="part4", split="test")
     dl_s4 = _make_loader(s4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
 
     print(f"[test:labeled] synthetic/part4/test={_safe_len(s4_test)}")
