@@ -1,7 +1,5 @@
-# trainer_module.py=
-
 """
-Distributed training module for CTC-based sequence recognition models.
+Distributed training module for CTC-loss-based sequence recognition models.
 
 This module provides a complete training pipeline with support for:
 - Multi-GPU distributed training with NCCL backend
@@ -11,13 +9,14 @@ This module provides a complete training pipeline with support for:
 - Gradient clipping and model compilation optimizations
 """
 from __future__ import annotations
+
 import datetime
-import math
 import os
 import time
 import warnings
 from dataclasses import dataclass
-from typing import Optional, Tuple, Dict
+from typing import Optional, Tuple
+
 from dotenv import load_dotenv
 
 from model.early_stopper import EarlyStopper
@@ -30,6 +29,7 @@ from torch.optim.lr_scheduler import LRScheduler
 import torch.distributed as dist
 from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
+
 torch.backends.cudnn.benchmark = True
 
 from data.pytorch_loader import load_train_loaders, load_val_loaders
@@ -44,17 +44,19 @@ warnings.filterwarnings(
     category=UserWarning,
     module="torch.nn.modules.transformer",
 )
-#training congfiguration with the environment variable support
+
+
+# training configuration with the environment variable support
 @dataclass(frozen=True)
 class TrainConfig:
-        """Training configuration for CTC model with environment variable overrides.
-    
+    """Training configuration for a CTC-loss model with environment variable overrides.
+
     Centralizes all training hyperparameters and paths. Environment variables
     take precedence over defaults for deployment flexibility.
-    
+
     Attributes:
         provided_root: Root directory containing real/curated training data
-        synth_root: Root directory containing synthetic training data  
+        synth_root: Root directory containing synthetic training data
         batch_size: Number of samples per GPU. Memory usage scales linearly with this value.
                     Larger batches improve gradient estimates but require more VRAM.
         num_workers: Parallel processes for data loading. Should be 2-4x number of GPUs.
@@ -84,8 +86,8 @@ class TrainConfig:
              Uses float16/bfloat16 for forward pass, float32 for gradient computation.
         compile: Enables PyTorch compilation for faster execution. May increase startup time
                 but provides 10-30% speedup during training.
-        min_lr_ratio: Final learning rate as fraction of initial rate after cosine decay.
-                     0.01 means LR decays to 1% of initial value. Prevents complete stagnation.
+        min_lr_ratio: Final learning rate as a fraction of the initial rate after cosine decay.
+                     0.01 means LR decays to 1% of the initial value. Prevents complete stagnation.
         log_interval: Training steps between progress updates. Lower values provide more
                      frequent feedback but may slow training due to logging overhead.
         ckpt_dir: Directory for saving model checkpoints. Created automatically if missing.
@@ -99,10 +101,10 @@ class TrainConfig:
     num_workers: int = int(os.getenv("NUM_WORKERS", "8"))
     pin_memory: bool = True
 
-    #Training hyperparameters
+    # Training hyperparameters
     epochs: int = 150
     warmup_epochs: int = 10
-    #Early stopping configuration
+    # Early stopping configuration
     early_stopping_patience: int = 10
     early_stopping_delta: float = 0.0
 
@@ -125,6 +127,7 @@ class TrainConfig:
 
 CFG = TrainConfig()
 
+
 # checkpoint utilities
 def _save_checkpoint(model: nn.Module, optimizer: torch.optim.Optimizer, step: int, path: str) -> None:
     """Save model and optimizer state to disk for training resumption.
@@ -145,7 +148,7 @@ def _save_checkpoint(model: nn.Module, optimizer: torch.optim.Optimizer, step: i
 def _load_checkpoint(path: str, model: nn.Module, optimizer: Optional[torch.optim.Optimizer] = None) -> int:
     """Load model and optimizer state from checkpoint file.
     
-    Loads model weights and attempts to restore optimizer state. If optimizer
+    Load model weights and attempt to restore optimizer state. If optimizer
     loading fails (e.g., due to configuration changes), training continues
     with a fresh optimizer state while preserving model weights.
     
@@ -175,7 +178,7 @@ def _load_checkpoint(path: str, model: nn.Module, optimizer: Optional[torch.opti
 
 def _build_scheduler(optimizer: torch.optim.Optimizer, steps_per_epoch: int, cfg: TrainConfig) -> LRScheduler:
     """
-    Construct learning rate scheduler with warmup followed by cosine decay.
+    Construct a learning rate scheduler with warmup followed by cosine decay.
     
     Creates a two-phase schedule: linear warmup from 0 to initial LR over
     warmup_epochs, then cosine annealing to min_lr_ratio * initial_lr.
@@ -198,7 +201,8 @@ def _build_scheduler(optimizer: torch.optim.Optimizer, steps_per_epoch: int, cfg
         min_lr_ratio=cfg.min_lr_ratio,
     )
 
-#distributed training helpers
+
+# distributed training helpers
 def _dist_is_initialized() -> bool:
     """Check if distributed training backend is active."""
     return dist.is_available() and dist.is_initialized()
@@ -213,37 +217,39 @@ def _is_main_process() -> bool:
     """Check if current process handles logging and checkpointing (rank 0)."""
     return _get_rank() == 0
 
+
 # main trainer class which handles model training, with validation and checkpointing
 class Trainer:
-     """
-     Complete training pipeline for CTC-based sequence recognition models.
-    
-    Handles the full training lifecycle, including data loading, model optimization,
-    distributed synchronization, and checkpointing. Automatically detects multi-GPU
-    environments and configures distributed training with NCCL backend.
-    
-    Key features:
-    - Differential learning rates for backbone vs. head components
-    - Mixed precision training with device-appropriate dtypes
-    - Gradient clipping and optional model compilation
-    - Early stopping based on validation loss plateaus
-    - Comprehensive logging with throughput metrics
-    
-    The trainer uses DistributedDataParallel for multi-GPU training, with proper
-    gradient synchronization and batch normalization handling. Data loading is
-    distributed across processes with DistributedSampler to ensure each GPU
-    sees different samples.
-    
-    Args:
-        cfg: Training configuration containing hyperparameters and paths
     """
+    Complete training pipeline for CTC-based sequence recognition models.
+
+   Handles the full training lifecycle, including data loading, model optimization,
+   distributed synchronization, and checkpointing. Automatically detects multi-GPU
+   environments and configures distributed training with NCCL backend.
+
+   Key features:
+   - Differential learning rates for backbone vs. head components
+   - Mixed precision training with device-appropriate dtypes
+   - Gradient clipping and optional model compilation
+   - Early stopping based on validation loss plateaus
+   - Comprehensive logging with throughput metrics
+
+   The trainer uses DistributedDataParallel for multi-GPU training, with proper
+   gradient synchronization and batch normalization handling. Data loading is
+   distributed across processes with DistributedSampler to ensure each GPU
+   sees different samples.
+
+   Args:
+       cfg: Training configuration containing hyperparameters and paths
+   """
+
     def __init__(self, cfg: TrainConfig = CFG) -> None:
         """
         Initialize trainer and configure distributed training environment.
-        
+
         Sets up model, data loaders, optimizer, and distributed training based
         on detected hardware configuration. Loads checkpoint if resume path exists.
-        
+
         Args:
             cfg: Training configuration with hyperparameters and paths
         """
@@ -260,7 +266,7 @@ class Trainer:
             torch.cuda.set_device(self.local_rank)
         else:
             self.local_rank = 0
-         # Set device - must happen after distributed init sets CUDA device
+        # Set device - must happen after distributed init sets CUDA device
         if torch.cuda.is_available():
             torch.cuda.set_device(self.local_rank)
             self.device = torch.device("cuda", self.local_rank)
@@ -314,16 +320,16 @@ class Trainer:
             shuffle=(train_sampler is None and getattr(base_train_loader, "shuffle", False)),
             num_workers=cfg.num_workers,
             pin_memory=cfg.pin_memory,
-            drop_last=True, # Consistent batch sizes across GPUs
+            drop_last=True,  # Consistent batch sizes across GPUs
             collate_fn=train_collate,
-            persistent_workers=True, # Reuse worker processes between epochs
-            prefetch_factor=4, # Prefetch batches to reduce GPU idle time
+            persistent_workers=True,  # Reuse worker processes between epochs
+            prefetch_factor=4,  # Prefetch batches to reduce GPU idle time
         )
         self.val_loader = DataLoader(
             base_val_loader.dataset,
             batch_size=cfg.batch_size,
             sampler=val_sampler,
-            shuffle=False, # No shuffling needed for validation
+            shuffle=False,  # No shuffling needed for validation
             num_workers=cfg.num_workers,
             pin_memory=cfg.pin_memory,
             drop_last=False,  # Use all validation samples
@@ -350,7 +356,7 @@ class Trainer:
                 device_ids=[self.local_rank],
                 output_device=self.local_rank,
                 broadcast_buffers=False,  # SyncBN handles buffer synchronization
-                find_unused_parameters=False, # All parameters used - enables optimization
+                find_unused_parameters=False,  # All parameters used - enables optimization
             )
             self.model_without_ddp = self.model.module
         else:
@@ -384,7 +390,7 @@ class Trainer:
 
         # Set up learning rate scheduling with warmup
         self.scheduler = _build_scheduler(self.optimizer, steps_per_epoch=len(self.train_loader), cfg=cfg)
-        #mixed precision scaler for cuda
+        # mixed precision scaler for cuda
         self.scaler = (torch.amp.GradScaler("cuda") if (cfg.amp and self.device.type == "cuda") else None)
 
         # Initialize training state and attempt checkpoint resumption
@@ -403,21 +409,21 @@ class Trainer:
             dist.barrier()
 
     def _train_one_epoch(self, epoch_idx: int) -> None:
-         """
-         Execute one complete training epoch with gradient updates.
-        
-        Iterates through all training batches, computing CTC loss and updating
-        model parameters. Handles mixed precision, gradient clipping, and 
-        learning rate scheduling. Provides detailed progress logging including
-        throughput metrics and ETA estimates.
-        
-        In distributed mode, ensures each GPU processes different data by
-        setting the epoch for DistributedSampler to control shuffling.
-        
-        Args:
-            epoch_idx: Current epoch number (0-based indexing)
         """
-        
+        Execute one complete training epoch with gradient updates.
+
+       Iterates through all training batches, computing CTC loss and updating
+       model parameters. Handles mixed precision, gradient clipping, and
+       learning rate scheduling. Provides detailed progress logging including
+       throughput metrics and ETA estimates.
+
+       In distributed mode, ensures each GPU processes different data by
+       setting the epoch for DistributedSampler to control shuffling.
+
+       Args:
+           epoch_idx: Current epoch number (0-based indexing)
+       """
+
         if self.distributed and isinstance(self.train_loader.sampler, DistributedSampler):
             self.train_loader.sampler.set_epoch(epoch_idx)
 
@@ -432,20 +438,20 @@ class Trainer:
             print(f"Epoch {epoch_idx + 1}/{self.cfg.epochs} - batches: {num_batches}")
 
         for bidx, batch in enumerate(self.train_loader, start=1):
-            #Extract batch data collate function formats data as dict
+            # Extract batch data collate function formats data as dict
             images = batch["images"].to(self.device, non_blocking=True, memory_format=torch.channels_last)
-            targets = batch["targets"].to(self.device, non_blocking=True)              # [sum(T_i,)]
+            targets = batch["targets"].to(self.device, non_blocking=True)  # [sum(T_i,)]
             target_lengths = batch["target_lengths"].to(self.device, non_blocking=True)  # [N]
-            input_lengths = batch["input_lengths"].to(self.device, non_blocking=True)    # [N]
+            input_lengths = batch["input_lengths"].to(self.device, non_blocking=True)  # [N]
             batch_size = images.size(0)
-            
-            #validate data integrity
+
+            # validate data integrity
             assert targets.min().item() >= 0 and targets.max().item() < self.model_without_ddp.vocab_size
             assert target_lengths.sum().item() == targets.numel()
             assert (target_lengths > 0).all()
             # set_to_none=True is faster than zeroing gradients
             self.optimizer.zero_grad(set_to_none=True)
-             # Mixed precision forward and backward pass
+            # Mixed precision forward and backward pass
             if self.cfg.amp:
                 device_type = "cuda" if self.device.type == "cuda" else "cpu"
                 assert self.scaler is not None or device_type != "cuda"
@@ -453,7 +459,7 @@ class Trainer:
                 scale_before = self.scaler.get_scale() if self.scaler is not None else None
 
                 device_type = "cuda" if self.device.type == "cuda" else "cpu"
-                #choose the appropriate dtype based on the GPU capability
+                # choose the appropriate dtype based on the GPU capability
                 if device_type == "cuda":
                     major, _ = torch.cuda.get_device_capability(torch.cuda.current_device())
                     dtype = torch.bfloat16 if major >= 8 else torch.float16
@@ -495,7 +501,7 @@ class Trainer:
                 did_step = True
 
             self.step += 1
-            
+
             # Only update LR if optimizer step succeeded (no gradient overflow)
             if self.scheduler is not None and did_step:
                 self.scheduler.step()
@@ -519,20 +525,19 @@ class Trainer:
                 remaining_batches = num_batches - bidx
                 eta_sec = (epoch_elapsed / max(1, bidx)) * remaining_batches
 
-                print(f"[epoch {epoch_idx+1}] {progress} step {self.step} "
-                        f"loss {batch_loss:.4f} avg {avg_loss:.4f} "
-                        f"lr {lrs} {img_per_sec:.1f} img/s eta {eta_sec:.0f}s")
-
+                print(f"[epoch {epoch_idx + 1}] {progress} step {self.step} "
+                      f"loss {batch_loss:.4f} avg {avg_loss:.4f} "
+                      f"lr {lrs} {img_per_sec:.1f} img/s eta {eta_sec:.0f}s")
 
     @torch.inference_mode()
     def validation_loss(self) -> float:
         """
         Compute validation loss across entire validation dataset.
-        
+
         Runs model in evaluation mode on validation set and computes average
         CTC loss. In distributed training, aggregates results across all GPUs
         to get the true validation performance over the complete dataset.
-        
+
         Returns:
             Average CTC loss over all validation samples across all processes
         """
@@ -552,7 +557,7 @@ class Trainer:
             batch_size = images.size(0)
             total_loss += loss.item() * batch_size
             total_count += batch_size
-          # Sum metrics across all GPUs to get true validation performance
+        # Sum metrics across all GPUs to get true validation performance
         if self.distributed:
             t = torch.tensor([total_loss, total_count], dtype=torch.float64, device=self.device)
             dist.all_reduce(t, op=dist.ReduceOp.SUM)
@@ -563,44 +568,45 @@ class Trainer:
     def fit(self) -> None:
         """
         Execute complete training loop with early stopping and checkpointing.
-        
+
         Runs training for configured number of epochs or until early stopping
         criteria are met. Each epoch includes:
         1. Full pass through training data with parameter updates
-        2. Validation loss evaluation  
+        2. Validation loss evaluation
         3. Learning rate scheduling
         4. Checkpoint persistence (main process only)
         5. Early stopping evaluation based on validation loss trend
-        
+
         Training terminates early if validation loss fails to improve for
         early_stopping_patience consecutive epochs, preventing overfitting.
         """
-        
+
         early_stopper = EarlyStopper(self.cfg.early_stopping_patience, self.cfg.early_stopping_delta)
 
         for epoch in range(self.cfg.epochs):
             t0 = time.time()
             # Execute training phase
             self._train_one_epoch(epoch)
-           # Evaluate on validation set
+            # Evaluate on validation set
             val_loss = self.validation_loss()
             early_stopper.register_epoch(val_loss)
 
             dt = time.time() - t0
             if _is_main_process():
-                print(f" epoch {epoch+1}/{self.cfg.epochs} val_loss {val_loss:.4f} time {dt:.1f}s"
+                print(f" epoch {epoch + 1}/{self.cfg.epochs} val_loss {val_loss:.4f} time {dt:.1f}s"
                       f" best {early_stopper.best:.4f} "
                       f" bad_epochs {early_stopper.bad_epochs}/{early_stopper.patience}")
-                 # Save checkpoint after each epoch for recovery
+                # Save checkpoint after each epoch for recovery
                 ckpt_path = os.path.join(self.cfg.ckpt_dir, f"model_step{self.step}.pt")
                 _save_checkpoint(self.model_without_ddp, self.optimizer, self.step, ckpt_path)
-            # Stop training if validation loss has plateaued 
+            # Stop training if validation loss has plateaued
             if early_stopper.should_stop():
                 print("Early stopping activated.")
                 break
-         # Keep all processes synchronized between epochs
+        # Keep all processes synchronized between epochs
         if self.distributed:
             dist.barrier()
+
 
 if __name__ == "__main__":
     """
@@ -609,15 +615,15 @@ if __name__ == "__main__":
     trainer, and executes complete training pipeline. Handles distributed
     cleanup on completion.
     """
-    
+
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     torch.set_float32_matmul_precision("medium")
 
-    #create the trainer and start training
+    # create the trainer and start training
     trainer = Trainer(CFG)
     trainer.fit()
 
-    #cleanup the distributed training if active
+    # cleanup the distributed training if active
     if dist.is_available() and dist.is_initialized():
         dist.destroy_process_group()
