@@ -46,8 +46,8 @@ class TrainConfig:
     pin_memory: bool = True
 
     # optimization
-    epochs: int = 10
-    warmup_epochs: int = 1
+    epochs: int = 150
+    warmup_epochs: int = 10
     # 5 epoch early stopping patience.
     early_stopping_patience: int = 10
     # Any improvement is good.
