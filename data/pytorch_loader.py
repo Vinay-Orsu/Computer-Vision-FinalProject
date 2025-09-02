@@ -58,7 +58,7 @@ class CAPTCHADatasetLabeled(Dataset):
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
         return img, encoded, text
 
-#dataset for test splits which may have labeled or unlabeled data.
+#dataset for test splits, which may have labeled or unlabeled data.
 class CAPTCHADatasetUnlabelled(Dataset):
     IMG_EXTS = {".png", ".jpg", ".jpeg"}
 
@@ -135,7 +135,7 @@ def captcha_collate_fn(batch):
         "texts": texts,
     }
 
-#helper to create dataLoader with given dataset and parameters.
+#helper is used to create a dataLoader with the given dataset and parameters.
 def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool):
     if ds is None or len(ds) == 0:
         return None
@@ -160,7 +160,7 @@ def _safe_len(ds):
         return 0
 
 
-#Train loaders: provided part2 (train) + synthetic part4 (train)
+#Train loaders are provided from part2 (train) and from synthetic part4 (train)
 def load_train_loaders(
     *,
     provided_root: str = "./data/cv_dataset",
@@ -186,7 +186,7 @@ def load_train_loaders(
     return {"provided_p2": dl_p2, "synthetic_p4": dl_s4, "both_concat": both}
 
 
-#Validation loaders: provided part2 (val) + synthetic part4 (val)
+#Validation loaders are provided from part2 (val) and from synthetic part4 (val)
 def load_val_loaders(
     *,
     provided_root: str = "./data/cv_dataset",
@@ -211,7 +211,7 @@ def load_val_loaders(
     return {"provided_p2": dl_p2, "synthetic_p4": dl_s4, "both_concat": both}
 
 
-#test data with labels - just synthetic p4 !
+#test data with labels are just from synthetic p4!
 def load_test_loaders_labeled(
     *,
     synth_root: str = "./data/synth_dataset",
@@ -224,11 +224,11 @@ def load_test_loaders_labeled(
     dl_s4 = _make_loader(s4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False)
 
     print(f"[test:labeled] synthetic/part4/test={_safe_len(s4_test)}")
-    # For backward-compatibility you can keep 'provided_p2': None as a key if you want:
+    # For backward compatibility, you can keep 'provided_p2': None as a key if you want:
     return {"synthetic_p4": dl_s4, "both_concat": None}
 
 
-#Unlabeled test stuff - for part 2,3,4.
+#Unlabeled test stuff for the parts 2,3,4.
 def load_test_loaders_unlabeled_provided(
     *,
     provided_root: str = "./data/cv_dataset",
