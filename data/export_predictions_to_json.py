@@ -11,18 +11,15 @@ from torch.utils.data import ConcatDataset, DataLoader
 
 # It helps in generating the new image_id from the dataset
 def _get_image_id_from_dataset(ds, global_index: int) -> str:
-
-    #Return the image_id string stored by your underlying labeled dataset.
-    #Works for ConcatDataset of those datasets as well.
-
-    #Assumes each underlying dataset has:
-        #ds.samples[local_index] == (image_id, text)  # as in CAPTCHADatasetLabeled
+    """
+    get image_id from dataset, handles both regular and concatenated datasets
+    """
 
     if isinstance(ds, ConcatDataset):
-        # Map global index -> local (dataset_i, idx_i)
+        # map global index to local dataset and index
         cum = ds.cumulative_sizes
         datasets = ds.datasets
-        # Find which sub-dataset this index belongs to
+        #find which sub-dataset this index belongs to
         for di, end in enumerate(cum):
             start = 0 if di == 0 else cum[di - 1]
             if start <= global_index < end:
@@ -37,7 +34,7 @@ def _get_image_id_from_dataset(ds, global_index: int) -> str:
         image_id, _ = ds.samples[global_index]
         return str(image_id)
 
-# JSON entry builders
+#normalize bounding box coordinates to expected length
 def _norm_box(x: Sequence[float], want_len: int) -> List[float]:
     if x is None:
         return []
@@ -45,7 +42,8 @@ def _norm_box(x: Sequence[float], want_len: int) -> List[float]:
     if len(xs) != want_len:
         raise ValueError(f"Expected list length {want_len}, got {len(xs)}")
     return xs
-
+#build JSON entry with image info and predictions
+#include height, width, image_id, predicted text, and bounding boxes
 def make_json_entry(
     *,
     height: int,
@@ -86,7 +84,7 @@ def make_json_entry(
         "captcha_string": str(captcha_string),
         "annotations": anns_out,
     }
-
+#save list of entries to JSON file
 def save_entries_to_json(entries: List[Dict[str, Any]], out_path: Union[str, Path]) -> None:
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,7 +92,8 @@ def save_entries_to_json(entries: List[Dict[str, Any]], out_path: Union[str, Pat
         json.dump(entries, f, ensure_ascii=False, indent=4)
 
 
-
+# It runs the model on test data, decodes predictions, optionally detects boxes, saves to JSON
+# It decode_fn converts model output to text, detect_fn finds character locations
 #Main export function
 @torch.no_grad()
 def export_predictions_json(
@@ -126,11 +125,11 @@ def export_predictions_json(
         images = batch["images"].to(device)  # [N, C, H, W]
         N, _, H, W = images.shape
 
-        # forward + decode
+        #forward pass and decode predictions
         logits = model(images)               # shape depends on your model
         pred_texts = [decode_fn(logits, i) for i in range(N)]
 
-        # optional detection
+        #optional character detection
         if detect_fn is not None:
             pred_anns = detect_fn(images)    # List[List[dict]], length N
             if not isinstance(pred_anns, list) or len(pred_anns) != N:
@@ -138,7 +137,7 @@ def export_predictions_json(
         else:
             pred_anns = [[] for _ in range(N)]
 
-        # build entries
+        #build JSON entries for this batch
         for j in range(N):
             image_id = _get_image_id_from_dataset(ds, global_index + j)
             image_id_stem = Path(image_id).stem  # "019065.png" -> "019065"
@@ -163,10 +162,7 @@ def export_predictions_json(
 
 #Example usage (fill in your model + decoders)
 if __name__ == "__main__":
-    # Example only — replace with your real model/loader
-    # from pytorch_loader import create_dataloaders
-    # _, _, test_loader = create_dataloaders(provided_root="cv_dataset", part="part2",
-    #                                        dataset_source="provided", batch_size=64)
+     #it is a dummy model for testing purposes
     class DummyModel(torch.nn.Module):
         def forward(self, x):  # x: [N,C,H,W]
             # produce dummy logits; replace with your real forward
@@ -174,11 +170,11 @@ if __name__ == "__main__":
             return torch.randn(N, 10, 36, device=x.device)  # [N, T, vocab] example
 
     def dummy_decode_fn(logits, i: int) -> str:
-        # Replace with your CTC greedy/beam decode
+        # dummy decode function replace with the real CTC decoder
         return "ABC"
 
     def dummy_detect_fn(images) -> List[List[Dict[str, Any]]]:
-        # Return no boxes by default; or fill with your detector’s outputs
+        #dummy detection function replace with real character detector
         N = images.size(0)
         return [[] for _ in range(N)]
 

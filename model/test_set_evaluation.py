@@ -3,28 +3,8 @@ from __future__ import annotations
 import Levenshtein
 
 """
-Evaluate a trained model on labeled test sets.
-
-This script relies on the same model and dataloader utilities used by training:
-- data.pytorch_loader.load_test_loaders_labeled
-- model.main_model.MainModel
-
-It computes:
-- CTC loss on the labeled test split(s)
-- Exact string-match accuracy
-- Average Levenshtein distance (edit distance)
-- Average normalized edit distance (per string)
-
-Usage examples:
-
-python evaluate_module.py \
-  --synth_root ../data/data/synth_dataset \
-  --ckpt ../checkpoints/model_step10000.pt \
-  --batch_size 64
-
-If your model uses a non-standard CTC blank index, set it explicitly:
-  --blank_index 0
-By default, the script tries to auto-detect a blank index from the model, else assumes the last logit class.
+evaluation script for trained models on the labeled test data.
+It calculates the CTC loss, and get accuracy metrics and average the edit distances.
 """
 
 import os
@@ -38,7 +18,7 @@ from torch import nn
 from data.pytorch_loader import load_val_loaders
 from model.main_model import MainModel
 
-
+## config for evaluation parameters for the data paths, batch size, model settings
 @dataclass
 class EvalConfig:
     # data
@@ -49,7 +29,7 @@ class EvalConfig:
     pin_memory: bool = True
     max_items: Optional[int] = None
 
-    # model / runtime
+    # model and runtime settings
     ckpt: str = "../checkpoints/model_step373100.pt"
     amp: bool = True
     compile: bool = False
@@ -57,13 +37,13 @@ class EvalConfig:
     blank_index: Optional[int] = None  # if None, auto-detect; if -1, use last class
 
 
-#Utilities
-
+#Utilities functions
+# load model checkpoint and fix state dict keys from model wrappers
 def _load_checkpoint(path: str, model: nn.Module) -> None:
     ckpt = torch.load(path, map_location="cpu")
     state = ckpt.get("model", ckpt)
 
-    # Normalize possible wrappers from torch.compile and DataParallel
+    # Normalize possible wrappers from torch. compile and DataParallel
     if isinstance(state, dict):
         keys = list(state.keys())
         if any(k.startswith("_orig_mod.") for k in keys):
@@ -74,38 +54,32 @@ def _load_checkpoint(path: str, model: nn.Module) -> None:
     # Strict load after key normalization
     model.load_state_dict(state, strict=True)
 
-
+# greedy CTC decode - converts model output to text strings
+# removes blanks and collapses repeated characters
 def ctc_greedy_decode_to_str(
     logits: torch.Tensor,
     input_lengths: Optional[torch.Tensor],
     blank: int,
     vocab: str,
 ) -> List[str]:
-    """
-    Greedy CTC decode + string mapping, optimized for throughput.
+   """
+   Greedy CTC decode this converts model output into text strings 
+   that removes blanks and collapses repeated characters
+   """
 
-    Args:
-        logits: [N, T, V]
-        input_lengths: [N] or None. If None, full T is used for all.
-        blank: index of the CTC blank symbol
-        vocab: string where vocab[i] is the character for index i
-
-    Returns:
-        List[str] of length N with collapsed, blank-removed transcripts.
-    """
     with torch.no_grad():
-        # Argmax over V -> [N, T]
+        # get most likely tokens at each timestep
         probs = logits.argmax(dim=-1)  # stays on device
         N, T = probs.shape
         dev = probs.device
 
-        # Effective lengths per sequence
+        # handle variable sequence lengths
         if input_lengths is None:
             eff_len = torch.full((N,), T, dtype=torch.long, device=dev)
         else:
             eff_len = input_lengths.to(device=dev, dtype=torch.long).clamp_min(0).clamp_max(T)
 
-        # Masks: within length, not blank, and token changed vs previous step
+        # create masks for valid positions, non-blank tokens, and token changes
         time_idx = torch.arange(T, device=dev).unsqueeze(0)            # [1, T]
         length_mask = time_idx < eff_len.unsqueeze(1)                  # [N, T]
         nonblank_mask = probs != blank                                 # [N, T]
@@ -119,7 +93,7 @@ def ctc_greedy_decode_to_str(
 
         keep = length_mask & nonblank_mask & change_mask               # [N, T]
 
-        # Precompute vocab as an indexable list for faster char lookup
+        # convert to strings
         vocab_list = list(vocab)
         V = len(vocab_list)
 
@@ -133,11 +107,13 @@ def ctc_greedy_decode_to_str(
 
         return out
 
-# Evaluation core
+# main evaluation function and runs model on test data and prints results metrics
 def evaluate(cfg: EvalConfig) -> None:
     device = torch.device(cfg.device or ("cuda" if torch.cuda.is_available() else "cpu"))
-
-    # Data: labeled test for synthetic part4
+    """
+    This is the main evaluation function, which runs the model on test data and prints metrics
+    """
+    # load the labeled test for synthetic part 4
     test_loaders = load_val_loaders(
         provided_root= cfg.provided_root,
         synth_root=cfg.synth_root,
@@ -150,22 +126,22 @@ def evaluate(cfg: EvalConfig) -> None:
     if test_loader is None:
         raise RuntimeError("No labeled test loader available. Check synth_root and dataset contents.")
 
-    # Instantiate model (hyperparams that affect architecture should mirror training; scalar LR/etc do not matter here)
+    #setup the model and load the checkpoints
     model = MainModel().to(device)
 
     if cfg.compile and hasattr(torch, "compile"):
         model =  torch.compile(model, mode="reduce-overhead", fullgraph=True)
 
-    # Load weights
+    #Loading the weights from the checkpoint file.
     if not cfg.ckpt or not os.path.exists(cfg.ckpt):
         raise FileNotFoundError(f"Checkpoint not found: {cfg.ckpt}")
     _load_checkpoint(cfg.ckpt, model)
 
-    # Try to determine blank index
+    #figure out CTC blank token index
     if cfg.blank_index is not None:
         blank_index = cfg.blank_index if cfg.blank_index >= 0 else (getattr(model, "vocab_size", None) or 1) - 1
     else:
-        # heuristics: prefer explicit attributes
+       # try common attribute names first
         blank_attr = None
         for name in ("blank_index", "ctc_blank_index", "blank_id"):
             if hasattr(model, name):
@@ -174,11 +150,11 @@ def evaluate(cfg: EvalConfig) -> None:
         if blank_attr is not None:
             blank_index = blank_attr
         else:
-            # fallback to last class
+            # fallback to last vocab position
             vocab_size = int(getattr(model, "vocab_size", 0))
             blank_index = vocab_size - 1 if vocab_size > 0 else 0
 
-    # If model exposes vocabulary, use it for readable strings; else fallback to common captcha vocab
+    #It gets the vocabulary for the decoding
     vocab = getattr(model, "vocabulary", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
     model.eval()
@@ -186,7 +162,7 @@ def evaluate(cfg: EvalConfig) -> None:
         torch.amp.autocast(device_type=("cuda" if device.type == "cuda" else "cpu"))
         if cfg.amp else torch.autocast(enabled=False, device_type="cpu")  # type: ignore[arg-type]
     )
-
+    #intialize the metrics from 0.0
     total_loss = 0.0
     total_items = 0
     exact_matches = 0
