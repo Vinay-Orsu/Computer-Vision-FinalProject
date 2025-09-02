@@ -1,10 +1,10 @@
 #!/bin/bash -l
 #SBATCH --job-name=run_a100
 #SBATCH --partition=a100
-#SBATCH --gres=gpu:a100:1
+#SBATCH --gres=gpu:a100:4
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
+#SBATCH --cpus-per-task=64
 #SBATCH --time=20:00:00
 #SBATCH --output=results_%j.out
 
