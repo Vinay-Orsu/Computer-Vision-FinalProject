@@ -32,8 +32,8 @@ WORKDIR="$SCRATCH/$USER/$SLURM_JOB_ID"
 mkdir -p "$WORKDIR"
 
 echo "[INFO] Staging datasets to $WORKDIR ..."
-tar -xf $WORK/datasets/cv_dataset.tar   -C "$WORKDIR/cv_dataset"
-tar -xf $WORK/datasets/synth_dataset.tar -C "$WORKDIR/synth_dataset"
+tar -xf $WORK/datasets/cv_dataset.tar   -C "$WORKDIR"
+tar -xf $WORK/datasets/synth_dataset.tar -C "$WORKDIR"
 
 export PROVIDED_ROOT="$WORKDIR/cv_dataset"
 export SYNTH_ROOT="$WORKDIR/synth_dataset"
