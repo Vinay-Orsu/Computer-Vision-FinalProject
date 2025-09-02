@@ -11,12 +11,12 @@ from dotenv import load_dotenv
 from PIL import Image
 from matplotlib import font_manager
 
-from data.util import load_labels
 from util import (
     solid_bg,
     render_glyph,
     set_seed,
     rand_text,
+    load_labels,
     annotation_from_poly,
     Compose,
     LineDistractors,
