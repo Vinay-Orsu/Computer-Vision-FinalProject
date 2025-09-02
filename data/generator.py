@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from PIL import Image
 from matplotlib import font_manager
 
+from data.util import load_labels
 from util import (
     solid_bg,
     render_glyph,
@@ -42,8 +43,8 @@ EXISTING_IMAGE_DIR = Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "pa
 # ----------------------------------------------------------------------------
 # Split sizes
 # ----------------------------------------------------------------------------
-NUM_TRAIN = 120000
-NUM_VAL = 40000
+NUM_TRAIN = 1200
+NUM_VAL = 400
 
 # ----------------------------------------------------------------------------
 # Canvas / Alphabet
@@ -370,7 +371,10 @@ class DatasetGenerator:
         num_processes = min(cpu_count(), 16)
         worker = partial(_worker_process, out_w=self.out_w, out_h=self.out_h)
 
-        labels: List[Dict] = []
+        # Existing labels
+        existing_labels = load_labels(self.existing_root / split / "labels.json")
+
+        labels: List[Dict] = sorted(existing_labels, key=lambda row: row["image_id"])[:min(len(existing_labels), n_images)]
         with Pool(processes=num_processes) as pool:
             for result in tqdm(pool.imap(worker, tasks), total=len(tasks), desc=f"Generating {split} images"):
                 if result is not None:
