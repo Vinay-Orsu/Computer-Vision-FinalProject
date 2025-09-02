@@ -6,23 +6,10 @@ from model.modules.residual_module import ResidualModule
 
 class ResidualDeformableConvolutionModule(ResidualModule):
     """
-    Deformable 2D convolution (no mask) with a residual connection and implemented with torchvision.ops.DeformConv2d.
-    The GELU activation function is applied to the output tensor.
-
-    Serves as a drop-in replacement for a standard 3x3 Conv2d:
-    - Learns sampling offsets via an internal 3x3 conv.
-    - Supports configurable stride, padding, dilation, groups, and deformable_groups.
-    - No modulation mask is used as we already use triplet attention (pure offset-based deformable conv).
-
-    Args:
-        in_channels: Number of input channels.
-        out_channels: Number of output channels.
-        kernel_size: Convolution kernel size (default 3).
-        stride: Convolution stride (default 1).
-        padding: Convolution padding (default 1).
-        dilation: Convolution dilation (default 1).
-        groups: Convolution groups (default 1).
-        deformable_groups: Number of deformable groups (default 1).
+    # deformable convolution block with residual connection
+    # learns adaptive sampling offsets for better feature extraction
+    # drop-in replacement for regular conv with learnable geometry
+    # no modulation mask since we use triplet attention separately
     """
     def __init__(
         self,
@@ -35,7 +22,14 @@ class ResidualDeformableConvolutionModule(ResidualModule):
         groups: int = 1,
         deformable_groups: int = 1,
     ):
+        # setup deformable convolution with residual connection
+        # in_channels/out_channels: input and output channel counts
+        # kernel_size: conv kernel size (must be odd, default 3)
+        # stride/padding/dilation: standard conv parameters
+        # groups: regular conv groups, deformable_groups: deformable conv groups
+
         super().__init__(in_channels=in_channels, out_channels=out_channels, stride=stride)
+        #validate the kernel size
         if isinstance(kernel_size, (tuple, list)):
             raise ValueError("This module expects an integer kernel_size (e.g., 3).")
         if kernel_size % 2 == 0:
@@ -43,7 +37,7 @@ class ResidualDeformableConvolutionModule(ResidualModule):
 
         self.deformable_groups = deformable_groups
 
-        # Main deformable convolution (no mask).
+        # Main deformable convolution layer
         self.conv = DeformConv2d(
             in_channels=in_channels,
             out_channels=out_channels,
@@ -55,7 +49,8 @@ class ResidualDeformableConvolutionModule(ResidualModule):
             bias=False,  # No bias as we use BatchNorm.
         )
 
-        # Offsets: 2 * k * k per deformable group
+        # offset prediction network
+        # needs 2 * k * k offsets per deformable group (x and y offsets for each kernel position)
         k = kernel_size
         offset_channels = 2 * k * k * deformable_groups
         self.offset_conv = nn.Conv2d(
@@ -66,18 +61,23 @@ class ResidualDeformableConvolutionModule(ResidualModule):
             padding=padding,
             dilation=dilation,
             groups=groups,
-            bias=True,  # Keep bias to allow zero-init offsets cleanly.
+            bias=True,  # Keep bias to allow clean zero initialization
         )
 
         # Initialize offsets to zero so it starts as a regular conv behavior
         nn.init.constant_(self.offset_conv.weight, 0.0)
         nn.init.constant_(self.offset_conv.bias, 0.0)
 
-        # BatchNorm after deformable conv
+        # batch normalization after deformable conv
         self.bn = nn.BatchNorm2d(out_channels)
 
     def forward_main(self, x: torch.Tensor) -> torch.Tensor:
-        # Predict offsets and apply deformable convolution (no modulation mask)
+        # main forward path - predict offsets, then apply deformable conv
+        # (residual addition and activation handled by parent ResidualModule)
+
+        #predict sampling offsets for the deformable convolution
         offset = self.offset_conv(x)
+        #apply deformable convolution with the predicted offsets
         out = self.conv(x, offset)
+        #apply the batch normalization
         return self.bn(out)
