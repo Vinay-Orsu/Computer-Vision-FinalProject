@@ -373,7 +373,7 @@ class Trainer:
         total_count = 0
 
         for batch in self.val_loader:
-            images = batch["images"].to(self.device, non_blocking=True).to(memory_format=torch.channels_last)
+            images = batch["images"].to(self.device, memory_format=torch.channels_last, non_blocking=True)
             targets = batch["targets"].to(self.device, non_blocking=True)
             target_lengths = batch["target_lengths"].to(self.device, non_blocking=True)
 

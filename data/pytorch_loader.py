@@ -41,16 +41,16 @@ class CAPTCHADatasetLabeled(Dataset):
         texts = [str(row.get("captcha_string", "")).strip() for row in rows]
         encoded = [self._encode(text) for text in texts]
 
-        self.samples: List[Tuple[Path, str, str]] = list(zip(image_paths, encoded, texts))
+        self.samples: List[Tuple[Path, List[torch.Tensor], str]] = list(zip(image_paths, encoded, texts))
         print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows.")
 
     def __len__(self) -> int:
         return len(self.samples)
 
-    def _encode(self, text: str) -> List[int]:
-        return [self.char_to_idx[c] for c in text if c in self.char_to_idx]
+    def _encode(self, text: str) -> torch.Tensor:
+        return torch.tensor([self.char_to_idx[c] for c in text if c in self.char_to_idx], dtype=torch.long)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[torch.Tensor], str]:
         if idx >= len(self):
             raise IndexError(f"Index {idx} out of range (size {len(self)})")
 
@@ -90,47 +90,36 @@ class CAPTCHADatasetUnlabelled(Dataset):
     def __len__(self) -> int:
         return len(self.samples)
 
-    def __getitem__(self, idx: int):
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
         image_path = self.samples[idx]
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
-        return img
+        return img, [], ""
 
-#Collate function for DataLoader to handle batches of images and variable-length texts.
 def captcha_collate_fn(batch):
-    images, encoded_texts, texts = zip(*batch)
+    imgs, encoded_texts, texts = zip(*batch)  # imgs: tuple[T.uint8 CxHxW]
+    labeled =  len(encoded_texts) > 0
 
-    tensor_list = []
-    for img in images:
-        if isinstance(img, torch.Tensor):
-            t = img.float()
-            if t.max() > 1.0:
-                t = t / 255.0
-            if t.ndim == 3 and t.shape[0] not in (1, 3, 4):
-                t = t.permute(2, 0, 1)
-        else:
-            arr = np.array(img, copy=True)
-            if arr.ndim == 2:
-                arr = arr[..., None]
-            t = torch.from_numpy(arr).permute(2, 0, 1).float() / 255.0
-        tensor_list.append(t)
-    images = torch.stack(tensor_list, 0)
+    # Stack and normalize: from uint8 [0..255] to float32 [0..1]
+    images = torch.stack(imgs, 0).to(torch.bfloat16).div_(255.0)  # [B,3,160,640]
+    B, C, H, W = images.shape  # H=160, W=640
+    steps = W // 8  # 80 for W=640
+    input_lengths = torch.full((B,), steps, dtype=torch.long)
 
-    target_lengths = [len(seq) for seq in encoded_texts]
-    flat_targets: List[int] = []
-    for seq in encoded_texts:
-        flat_targets.extend(seq)
+    if not labeled:
+        # Unlabeled batches: return the minimum needed fields
+        return {
+            "images": images,
+            "input_lengths": input_lengths,
+        }
 
-    width = images.size(3)
-    steps = max(1, width // 8)
-    input_lengths = torch.full((len(images),), steps, dtype=torch.long)
+    # Labeled batches
+    target_lengths = torch.tensor([len(s) for s in encoded_texts])
+    targets = torch.cat(encoded_texts).to(torch.long)
 
     return {
         "images": images,
-        "targets": (
-            torch.tensor(flattened := flat_targets, dtype=torch.long)
-            if flat_targets else torch.empty(0, dtype=torch.long)
-        ),
-        "target_lengths": torch.tensor(target_lengths, dtype=torch.long),
+        "targets": targets,
+        "target_lengths": target_lengths,
         "input_lengths": input_lengths,
         "texts": texts,
     }
