@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Tuple, Dict, Any, Optional, Literal, Iterable, Union
+from typing import List, Tuple, Dict, Optional
 
 import numpy as np
+import torchvision.io
 from PIL import Image
 import torch
 from torch.utils.data import Dataset, DataLoader, ConcatDataset
 
 from data.util import images_dir, labels_path, load_labels, resolve_image_path
+from torchvision.io import ImageReadMode
 
 #Dataset for labeled splits only.
 class CAPTCHADatasetLabeled(Dataset):
@@ -23,7 +25,6 @@ class CAPTCHADatasetLabeled(Dataset):
         self.root = Path(root)
         self.part = part
         self.split = split
-        self.vocabulary = vocabulary
         self.char_to_idx = {c: i for i, c in enumerate(vocabulary)}
 
         self._img_dir = images_dir(self.root, self.part, self.split)
@@ -36,9 +37,11 @@ class CAPTCHADatasetLabeled(Dataset):
         rows = load_labels(self._labels_file)
 
         image_ids = [str(row.get("image_id", "")).strip() for row in rows]
+        image_paths = [resolve_image_path(self._img_dir, image_id) for image_id in image_ids]
         texts = [str(row.get("captcha_string", "")).strip() for row in rows]
+        encoded = [self._encode(text) for text in texts]
 
-        self.samples = list(zip(image_ids, texts))
+        self.samples: List[Tuple[Path, str, str]] = list(zip(image_paths, encoded, texts))
         print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows.")
 
     def __len__(self) -> int:
@@ -50,10 +53,9 @@ class CAPTCHADatasetLabeled(Dataset):
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
         if idx >= len(self):
             raise IndexError(f"Index {idx} out of range (size {len(self)})")
-        image_id, text = self.samples[idx]
-        img_path = resolve_image_path(self._img_dir, image_id)
-        img = Image.open(img_path).convert("RGB")
-        encoded = self._encode(text)
+
+        image_path, encoded, text = self.samples[idx]
+        img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
         return img, encoded, text
 
 #Dataset for test splits which may have labeled or unlabeled data.
@@ -72,7 +74,7 @@ class CAPTCHADatasetUnlabelled(Dataset):
         self._img_dir = images_dir(self.root, self.part, self.split)
         self._labels_file = labels_path(self.root, self.part, self.split)
 
-        self.samples: List[Tuple[str, str]] = []  # (image_id, text)
+        self.samples: List[Path] = []
 
         if self._labels_file.exists():
             raise FileExistsError(f"Found labels.json {self._labels_file} for unlabelled dataset.")
@@ -80,19 +82,18 @@ class CAPTCHADatasetUnlabelled(Dataset):
         if not self._img_dir.exists():
             print(f"Warning: images folder not found: {self._img_dir}")
 
-        paths = [p for p in self._img_dir.iterdir() if p.is_file() and p.suffix.lower() in self.IMG_EXTS]
-        for p in sorted(paths):
-            self.samples.append((p.name, ""))
+        candidate_paths = [p for p in self._img_dir.iterdir() if p.is_file() and p.suffix.lower() in self.IMG_EXTS]
+        self.samples = [resolve_image_path(self._img_dir, path) for path in sorted(candidate_paths)]
+
         print(f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images")
 
     def __len__(self) -> int:
         return len(self.samples)
 
     def __getitem__(self, idx: int):
-        image_id, text = self.samples[idx]
-        img_path = resolve_image_path(self._img_dir, image_id)
-        img = Image.open(img_path).convert("RGB")
-        return img, text
+        image_path = self.samples[idx]
+        img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
+        return img
 
 #Collate function for DataLoader to handle batches of images and variable-length texts.
 def captcha_collate_fn(batch):

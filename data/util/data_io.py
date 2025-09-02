@@ -61,9 +61,7 @@ def resolve_image_path(images_dir: Path, image_id: str) -> Path:
     if matches:
         return matches[0]
 
-    raise FileNotFoundError(
-        f"Image not found for image_id '{image_id}': {images_dir / image_id}"
-    )
+    raise FileNotFoundError(f"Image not found for image_id '{image_id}': {images_dir / image_id}")
 
 
 __all__ = ["labels_path", "images_dir", "load_labels", "resolve_image_path"]
