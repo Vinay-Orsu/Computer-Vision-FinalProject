@@ -6,7 +6,8 @@ from torch.optim.optimizer import Optimizer
 
 class RLion(Optimizer):
 
-    #Refined Lion (RLion) optimizer.
+    """ 
+    Refined Lion (RLion) optimizer.
 
     #Update (per paper):
      #c_t = beta1 * m_{t-1} + (1 - beta1) * g_t
@@ -16,6 +17,7 @@ class RLion(Optimizer):
       #m_t = beta2 * m_{t-1} + (1 - beta2) * g_t
 
     #weight_decay here is the coupled L2 term (not decoupled).
+    """
 
     def __init__(
         self,
@@ -26,15 +28,7 @@ class RLion(Optimizer):
         weight_decay: float = 0.025,
     ) -> None:
 
-        #Initialize the RLion optimizer.
-
-        #Args:
-            #params (iterable): Parameters to optimize.
-            #"lr" (float): Learning rate.
-            #"betas" (tuple): Coefficients for computing running averages of gradient and its momentum.
-            #"alpha" (float): Scaling factor for the update direction.
-            #"weight_decay" (float): Coupled L2 weight decay.
-            #"bias_correction" (bool): Whether to use bias correction for c_t.
+         # initialize RLion optimizer with standard hyperparameters
 
         if lr < 0.0:
             raise ValueError(f"Invalid learning rate: {lr}")
@@ -53,14 +47,7 @@ class RLion(Optimizer):
 
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], float]] = None) -> Optional[float]:
-
-        #Performs a single optimization step.
-
-        #Args:
-            #closure (callable, optional): A closure that reevaluates the model and returns the loss.
-
-        #Returns:
-            #Optional[float]: The loss value if closure is provided, else None.
+       """run one optimization step to pass closure if you need the loss back"""
 
         loss: Optional[float] = None
         if closure is not None:
@@ -121,7 +108,9 @@ class RLion(Optimizer):
         return loss
 
     def __repr__(self) -> str:
-        #Returns a string representation of the RLion optimizer with its hyperparameters.
+        """
+        Returns a string representation of the RLion optimizer with its hyperparameters.
+        """
 
         d = self.defaults
         return (
