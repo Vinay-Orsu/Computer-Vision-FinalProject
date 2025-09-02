@@ -1,6 +1,7 @@
 #!/bin/bash -l
 #SBATCH --job-name=gen_alex
 #SBATCH --ntasks=1
+#SBATCH --gres=gpu:a40:1
 #SBATCH --cpus-per-task=64
 #SBATCH --time=02:00:00
 #SBATCH --output=%x_%j.out
