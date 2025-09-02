@@ -18,6 +18,7 @@ SCRATCH="${TMPDIR:-/tmp}/synth_${SLURM_JOB_ID}"
 mkdir -p "$SCRATCH"
 
 # Where the generator should write its files
+export NUM_WORKERS=64
 export SYNTH_ROOT="$SCRATCH/synth_dataset"
 mkdir -p "$SYNTH_ROOT"
 
