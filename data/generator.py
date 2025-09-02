@@ -1,3 +1,4 @@
+# script to generate synthetic CAPTCHA images with random augmentations
 from __future__ import annotations
 import os
 import json
@@ -27,35 +28,21 @@ from util import (
     Jitter,
 )
 
-load_dotenv()  # take environment variables from .env.
+load_dotenv()  # load config from .env file
 
-# ----------------------------------------------------------------------------
-# Paths / dataset
-# ----------------------------------------------------------------------------
+#dataset paths along with their sizes
 DATASET_ROOT = Path(os.getenv("SYNTH_ROOT", "./data/synth_dataset"))
 PART = "part4"
 
-# Predefined location that contains clean images (text on background, no distractors)
-# The generator will draw from here first, then fall back to text-based synthesis.
-# If split-specific folders exist (train/test/val), those are preferred; otherwise all files under the root are used.
 EXISTING_IMAGE_DIR = Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "part2"
-
-# ----------------------------------------------------------------------------
-# Split sizes
-# ----------------------------------------------------------------------------
 NUM_TRAIN = 120000
 NUM_VAL = 40000
-
-# ----------------------------------------------------------------------------
-# Canvas / Alphabet
-# ----------------------------------------------------------------------------
 W, H = 640, 160
 ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 CHAR_TO_CATID = {c: (int(c) if c.isdigit() else 10 + (ord(c) - ord("A"))) for c in ALPHABET}
 
-# ----------------------------------------------------------------------------
-# Probabilities
-# ----------------------------------------------------------------------------
+# map each character to category ID for annotations
+
 P_LARGE_ROT = 0.60  # rotations vs baseline
 P_LINES = 0.50  # line distractors
 P_NOISE = 0.50  # image noise
@@ -64,40 +51,36 @@ P_SYMBOLS = 0.35  # non-ASCII distractors
 P_BLUR = 0.50  # Gaussian blur
 P_OVERLAP = 0.50  # overlapping
 
-# ----------------------------------------------------------------------------
-# CONFIG
-# ----------------------------------------------------------------------------
+#Below are the rotation and distortion settings
 ROT_DEG_BASE = 45
 ROT_DEG_LARGE = 180
 SHEAR_MAX = 0.2
 MARGIN_PX = 10
 
-# Lines
+# these were the distractor settings
 LINE_COUNT_RANGE = (1, 2)
 LINE_WIDTH_RANGE = (2, 8)
 LINE_ALPHA_RANGE = (140, 255)
 LINE_LENGTH_RANGE = (200, 600)
 
-# Circles
+# for the Circles
 CIRCLE_COUNT_RANGE = (2, 4)
 CIRCLE_RADIUS_RANGE = (6, 12)
 
-# Symbols
+# for the Symbols
 DISTRACTOR_CHARS = list("*#?✓")
 SYMBOL_COUNT_RANGE = (1, 3)
 
-# Noise
+# for Noise and blur settings
 GAUSS_NOISE_STD_RANGE = (8, 20)  # ~pixel sigma
 SALT_PEPPER_PROB = 0.01
-
-# Blur
 BLUR_SIGMA_RANGE = (0.8, 1.8)
 
-# Overlap
+#for character spacing 
 NEG_GAP_FRAC = 0.35  # how much chars can overlap
 POS_GAP_FRAC = 0.15
 
-# Fonts
+#for font pools
 INSTALLED_FONTS = {os.path.basename(f) for f in font_manager.findSystemFonts()}
 
 BASE_FONTS = INSTALLED_FONTS.intersection(
@@ -130,15 +113,15 @@ CHALLENGING_FONTS = INSTALLED_FONTS.intersection(
         "Consolas.ttf",
         "Segoe UI.ttf",
         "FreeMono.ttf",
-        # Script Fonts
+        # for Script Fonts
         "BrushScriptMT.ttf",
         "LucidaHandwriting.ttf",
         "EdwardianScript.ttf",
-        # Blackletter Fonts
+        # for Blackletter Fonts
         "Fraktur.ttf",
         "Textura.ttf",
         "Schwabacher.ttf",
-        # Display Fonts
+        # for Display Fonts
         "Bauhaus93.ttf",
         "Jokerman.ttf",
         "Ravie.ttf",
@@ -149,10 +132,7 @@ ALL_FONTS = list(BASE_FONTS.union(CHALLENGING_FONTS))
 
 # The font size in terms of the height of the image. 0.1 -> 10% of the image height.
 FONT_SIZE = (0.15, 0.75)
-
-# ----------------------------------------------------------------------------
-# Pipelines
-# ----------------------------------------------------------------------------
+#These were the Augmentations pipelines
 GLYPH_DISTRACTORS = Compose(
     [
         SymbolDistractors(
@@ -186,27 +166,22 @@ FINAL_DEGRADATIONS = Compose(
     ]
 )
 
-# ----------------------------------------------------------------------------
-# Helpers
-# ----------------------------------------------------------------------------
-
+#Create the annotation dict for each character
 def _id_str(n: int) -> str:
     return f"{n:06d}"
 
 
 def _ann(poly, x, y, ch) -> Dict:
-    # Create an annotation dict for a single character.
+    # compose the captcha image with the text and random effects
     return annotation_from_poly(poly, x, y, category_id=CHAR_TO_CATID[ch])
 
 
-# ----------------------------------------------------------------------------
-# Composers
-# ----------------------------------------------------------------------------
+
 class DistractorOnlyComposer:
-    """Adds distractors and degradations on top of an existing clean RGB image.
+    """ Adds distractors and degradations on top of an existing clean RGB image.
 
     Assumes the input image already contains text on a background with no distractors.
-    Does not attempt to infer text or per-glyph annotations.
+    Does not attempt to infer text or perglyph annotations.
     """
 
     def __init__(self, out_w: int, out_h: int):
@@ -214,7 +189,7 @@ class DistractorOnlyComposer:
         self.out_h = out_h
 
     def __call__(self, img: Image.Image) -> Image.Image:
-        # Ensure size and mode
+        # Ensure size and mode 
         img = img.convert("RGB")
         if img.size != (self.out_w, self.out_h):
             img = img.resize((self.out_w, self.out_h), Image.Resampling.BICUBIC)
@@ -293,7 +268,7 @@ class TextSynthesisComposer:
                 x_cursor += gw + gaps[i]
 
         else:
-            # non-overlapping slots
+            # for non-overlapping slots
             win_w = width / len(text_str)
             for idx, ch in enumerate(text_str):
                 glyph, poly = render_glyph(
@@ -314,7 +289,7 @@ class TextSynthesisComposer:
                 comp.alpha_composite(glyph, (x, y))
                 placements.append(_ann(poly, x, y, ch))
 
-        # Glyph-layer distractors
+        # the Glyph-layer distractors
         comp = GLYPH_DISTRACTORS(comp)
 
         # Solid background + composite
@@ -323,15 +298,11 @@ class TextSynthesisComposer:
         out.alpha_composite(comp)
         rgb = out.convert("RGB")
 
-        # Final RGB degradations
+        # Final RGB Image degradations
         rgb = FINAL_DEGRADATIONS(rgb)
 
         return rgb, placements
 
-
-# ----------------------------------------------------------------------------
-# Dataset generator orchestrator
-# ----------------------------------------------------------------------------
 class DatasetGenerator:
     def __init__(self, root: Path, part: str, out_w: int, out_h: int, existing_root: Path):
         self.root = Path(root) / part
@@ -341,9 +312,7 @@ class DatasetGenerator:
         self.text_composer = TextSynthesisComposer(out_w, out_h)
         self.distractor_only = DistractorOnlyComposer(out_w, out_h)
 
-    # ------------------------------
-    # Public API
-    # ------------------------------
+    # To generate and save a dataset split with a given number of images
     def write_split(self, split: str, n_images: int) -> None:
         split_dir = self.root / split / "images"
         split_dir.mkdir(parents=True, exist_ok=True)
@@ -357,14 +326,8 @@ class DatasetGenerator:
 
         remaining = n_images - len(use_existing)
 
-        # Build tasks list for parallelism:
-        # First, tasks that augment existing images (mode = "existing")
-        # Then, tasks that synthesize from text (mode = "synth")
         tasks: List[Tuple[str, int, str, Optional[str]]] = []
-        # Tuple layout: (mode, global_index, output_dir_str, optional_existing_path)
-
-        # Assign global indices 1..n_images to keep filenames stable
-        # Existing images first, then synth fill-ups
+        
         for idx, p in enumerate(use_existing, start=1):
             tasks.append(("existing", idx, str(split_dir), str(p)))
 
@@ -372,11 +335,11 @@ class DatasetGenerator:
             idx = len(use_existing) + i + 1
             tasks.append(("synth", idx, str(split_dir), None))
 
-        # Multiprocessing
+        # For the Multiprocessing
         num_processes = min(cpu_count(), 16)
         worker = partial(_worker_process, out_w=self.out_w, out_h=self.out_h)
 
-        # Existing labels
+        #For the Existing labels
         existing_labels = load_labels(self.existing_root / split / "labels.json")
 
         labels: List[Dict] = sorted(existing_labels, key=lambda row: row["image_id"])[:min(len(existing_labels), n_images)]
@@ -388,9 +351,7 @@ class DatasetGenerator:
         with open(self.root / split / "labels.json", "w", encoding="utf-8") as f:
             json.dump(labels, f, indent=4)
 
-    # ------------------------------
-    # Utilities
-    # ------------------------------
+
     def _gather_existing_images(self, dir: Path) -> List[Path]:
         patterns = ["**/*.png", "**/*.jpg", "**/*.jpeg"]
         candidates: List[Path] = []
@@ -405,9 +366,7 @@ class DatasetGenerator:
         candidates.sort()
         return candidates
 
-# ----------------------------------------------------------------------------
-# Worker function for multiprocessing
-# ----------------------------------------------------------------------------
+
 
 def _worker_process(task: Tuple[str, int, str, Optional[str]], *, out_w: int, out_h: int) -> Optional[Dict]:
     mode, global_index, out_dir_str, maybe_existing_path = task
@@ -443,17 +402,12 @@ def _worker_process(task: Tuple[str, int, str, Optional[str]], *, out_w: int, ou
         }
 
 
-# ----------------------------------------------------------------------------
-# CLI / main
-# ----------------------------------------------------------------------------
+#This is for the main execution
 if __name__ == "__main__":
     set_seed(545644)
     root_path = DATASET_ROOT
 
     generator = DatasetGenerator(root=root_path, part=PART, out_w=W, out_h=H, existing_root=EXISTING_IMAGE_DIR)
-
-    # Strategy: each split pulls as many images as available from EXISTING_IMAGE_DIR first,
-    # then fills the remaining quota with synthetic text images (which include labels if requested).
     generator.write_split("train", NUM_TRAIN)
     generator.write_split("val", NUM_VAL)
 
