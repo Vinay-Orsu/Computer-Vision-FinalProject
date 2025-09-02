@@ -349,8 +349,12 @@ class DatasetGenerator:
         split_dir.mkdir(parents=True, exist_ok=True)
 
         # Phase 1: gather existing images for this split
-        existing_paths = self._gather_existing_images(split)
+        existing_split = self.existing_root / split
+        existing_paths = self._gather_existing_images(existing_split)
         use_existing = existing_paths[: min(len(existing_paths), n_images)]
+
+        print(f"Found {len(existing_paths)} images for {existing_split}. Use existing {len(use_existing)} images.")
+
         remaining = n_images - len(use_existing)
 
         # Build tasks list for parallelism:
@@ -363,6 +367,7 @@ class DatasetGenerator:
         # Existing images first, then synth fill-ups
         for idx, p in enumerate(use_existing, start=1):
             tasks.append(("existing", idx, str(split_dir), str(p)))
+
         for i in range(remaining):
             idx = len(use_existing) + i + 1
             tasks.append(("synth", idx, str(split_dir), None))
@@ -386,20 +391,19 @@ class DatasetGenerator:
     # ------------------------------
     # Utilities
     # ------------------------------
-    def _gather_existing_images(self, split: str) -> List[Path]:
-        exts = {".png", ".jpg", ".jpeg", ".bmp"}
+    def _gather_existing_images(self, dir: Path) -> List[Path]:
+        patterns = ["**/*.png", "**/*.jpg", "**/*.jpeg"]
         candidates: List[Path] = []
 
-        split_dir = self.existing_root / split
-        if split_dir.exists():
-            candidates.extend([p for p in split_dir.rglob("*") if p.suffix.lower() in exts])
+        if dir.exists():
+            for pat in patterns:
+                candidates.extend(dir.glob(pat))
         elif self.existing_root.exists():
-            candidates.extend([p for p in self.existing_root.rglob("*") if p.suffix.lower() in exts])
+            for pat in patterns:
+                candidates.extend(self.existing_root.glob(pat))
 
-        # Deterministic order for reproducibility
         candidates.sort()
         return candidates
-
 
 # ----------------------------------------------------------------------------
 # Worker function for multiprocessing
