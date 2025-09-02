@@ -36,11 +36,15 @@ WORKDIR="$SCRATCH/$USER/$SLURM_JOB_ID"
 mkdir -p "$WORKDIR"
 
 echo "[INFO] Staging datasets to $WORKDIR ..."
-tar -xf $WORK/datasets/cv_dataset.tar   -C "$WORKDIR"
-tar -xf $WORK/datasets/synth_dataset.tar -C "$WORKDIR"
+tar -xf $WORK/datasets/cv_dataset.tar   -C "$WORKDIR/cv_dataset"
+tar -xf $WORK/datasets/synth_dataset.tar -C "$WORKDIR/synth_dataset"
 
 export PROVIDED_ROOT="$WORKDIR/cv_dataset"
 export SYNTH_ROOT="$WORKDIR/synth_dataset"
+
+# print synth dir file structure
+echo "[INFO] Synth dataset structure:"
+find "$SYNTH_ROOT" -print
 
 ### -------- Per-run training knobs (override .env defaults) --------
 export BATCH_SIZE=64
