@@ -23,10 +23,6 @@ export NUMEXPR_NUM_THREADS=1
 export PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128,expandable_segments:True
 
 ### -------- Paths --------
-# Source datasets on shared storage (READ-ONLY originals)
-SRC_PROVIDED=./data/cv_dataset
-SRC_SYNTH=./data/synth_dataset
-
 # Where to write checkpoints on shared storage
 export CKPT_DIR=./checkpoints
 
