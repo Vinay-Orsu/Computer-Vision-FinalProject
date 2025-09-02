@@ -92,7 +92,7 @@ find "$SYNTH_ROOT" -maxdepth 2 -print
 ### -------- Per-run training knobs (override .env defaults) --------
 export BATCH_SIZE=64
 export NUM_WORKERS=16
-export LOG_INTERVAL=200          # ~0.5–1 log/min on most setups; increase if still too chatty
+export LOG_INTERVAL=100          # ~0.5–1 log/min on most setups; increase if still too chatty
 
 ### -------- Launch --------
 # Bind CPU cores close to the GPU, keep one task, and run the module
