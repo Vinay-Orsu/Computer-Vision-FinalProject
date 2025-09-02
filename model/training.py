@@ -288,7 +288,7 @@ class Trainer:
 
         for bidx, batch in enumerate(self.train_loader, start=1):
             # Your collate returns a dict
-            images = batch["images"].to(self.device, non_blocking=True).to(memory_format=torch.channels_last)                # [N, C, H, W]
+            images = batch["images"].to(self.device, non_blocking=True, memory_format=torch.channels_last)
             targets = batch["targets"].to(self.device, non_blocking=True)              # [sum(T_i,)]
             target_lengths = batch["target_lengths"].to(self.device, non_blocking=True)  # [N]
             input_lengths = batch["input_lengths"].to(self.device, non_blocking=True)    # [N]
