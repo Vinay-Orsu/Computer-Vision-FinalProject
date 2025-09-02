@@ -29,14 +29,14 @@ from model import lr_schedulers
 from model.main_model import MainModel
 from model.rlion_optimizer import RLion
 
-# Suppress specific noisy upstream warnings (Transformer nested tensor)
+# suppress specific noisy upstream warnings (Transformer nested tensor)
 warnings.filterwarnings(
     "ignore",
     message=".*enable_nested_tensor is True, but self.use_nested_tensor is False.*",
     category=UserWarning,
     module="torch.nn.modules.transformer",
 )
-# Hardcoded training config
+#training congfiguration with the environment variable support
 @dataclass(frozen=True)
 class TrainConfig:
     # data
@@ -46,15 +46,16 @@ class TrainConfig:
     num_workers: int = int(os.getenv("NUM_WORKERS", "8"))
     pin_memory: bool = True
 
-    # optimization
+    #training hyperparameters
     epochs: int = 150
     warmup_epochs: int = 10
+    #early stopping configuration
     # 5 epoch early stopping patience.
     early_stopping_patience: int = 10
     # Any improvement is good.
     early_stopping_delta: float = 0.0
 
-    # independent learning rates
+    # separate learning rates for both backbone vs head 
     lr_backbone: float = 3e-4
     lr_encoder_head: float = 1e-3
 
@@ -66,7 +67,7 @@ class TrainConfig:
     compile: bool = True
     min_lr_ratio: float = 0.1
 
-    # logging and checkpoints
+    # logging and checkpointing
     log_interval: int = int(os.getenv("LOG_INTERVAL", "200"))
     ckpt_dir: str = os.getenv("CKPT_DIR", "./checkpoints")
     resume_path: Optional[str] = ckpt_dir + "/model_step5625.pt"
@@ -74,7 +75,7 @@ class TrainConfig:
 
 CFG = TrainConfig()
 
-# Utilities
+# checkpoint utilities
 def _save_checkpoint(model: nn.Module, optimizer: torch.optim.Optimizer, step: int, path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     torch.save({"step": step, "model": model.state_dict(), "optimizer": optimizer.state_dict()}, path)
@@ -102,7 +103,7 @@ def _build_scheduler(optimizer: torch.optim.Optimizer, steps_per_epoch: int, cfg
         min_lr_ratio=cfg.min_lr_ratio,
     )
 
-
+#distributed training helpers
 def _dist_is_initialized() -> bool:
     return dist.is_available() and dist.is_initialized()
 
@@ -114,30 +115,30 @@ def _get_rank() -> int:
 def _is_main_process() -> bool:
     return _get_rank() == 0
 
-# Trainer
+# main trainer class which handles model training, with validation and checkpointing
 class Trainer:
     def __init__(self, cfg: TrainConfig = CFG) -> None:
         self.cfg = cfg
 
-        # Distributed init
+        #setup distributed training if multiple GPUs detected
         self.distributed = False
         world_size_env = int(os.environ.get("WORLD_SIZE", "1"))
         if world_size_env > 1:
-            # Use env:// rendezvous with torchrun or Slurm torch.distributed launcher
+            #initialize distributed training with NCCL backend
             dist.init_process_group(backend="nccl", timeout=datetime.timedelta(hours=24))
             self.distributed = True
             self.local_rank = int(os.environ.get("LOCAL_RANK", "0"))
             torch.cuda.set_device(self.local_rank)
         else:
             self.local_rank = 0
-
+         #setup device
         if torch.cuda.is_available():
             torch.cuda.set_device(self.local_rank)
             self.device = torch.device("cuda", self.local_rank)
         else:
             self.device = torch.device("cpu")
 
-        # Build loaders from your helper
+        # load training and validation datasets
         train_loaders = load_train_loaders(
             provided_root=cfg.provided_root,
             synth_root=cfg.synth_root,
@@ -153,7 +154,7 @@ class Trainer:
             pin_memory=cfg.pin_memory,
         )
 
-        # Prefer concatenated loaders if both sources exist
+        # Prefer concatenated loaders if both sources are available
         base_train_loader = train_loaders.get("both_concat")
         base_val_loader = val_loaders.get("both_concat")
 
@@ -163,7 +164,7 @@ class Trainer:
         if base_val_loader is None:
             raise RuntimeError("No validation data loader available. Check dataset roots and content.")
 
-        # Wrap with DistributedSampler when distributed
+        #setup the distributed samplers if needed,
         if self.distributed:
             train_sampler = DistributedSampler(base_train_loader.dataset, shuffle=True, drop_last=True)
             val_sampler = DistributedSampler(base_val_loader.dataset, shuffle=False, drop_last=False)
@@ -201,17 +202,19 @@ class Trainer:
             prefetch_factor=4,
         )
 
-        # Model
+        # setup model
         raw_model = MainModel().to(self.device)
 
         if self.distributed:
+            #convert to sync batch normalization for the distributed training
             raw_model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(raw_model)
 
-        # keep compile off under DDP, as you already do
+        # compile model for performance
         if cfg.compile and hasattr(torch, "compile") and not self.distributed:
             raw_model = torch.compile(raw_model, mode="max-autotune-no-cudagraphs", fullgraph=False, dynamic=True)
 
         if self.distributed:
+            #wrap with the DistributedDataParallel
             self.model = torch.nn.parallel.DistributedDataParallel(
                 raw_model,
                 device_ids=[self.local_rank],
@@ -223,7 +226,7 @@ class Trainer:
         else:
             self.model = raw_model
             self.model_without_ddp = raw_model
-
+        # use channels_last memory format for better performance
         self.model_without_ddp = self.model_without_ddp.to(memory_format=torch.channels_last)
 
         if _is_main_process():
@@ -248,11 +251,12 @@ class Trainer:
         ]
         self.optimizer = RLion(param_groups)
 
-        # LR schedule applies to all param groups
+        # learning rate scheduler applies to all parameter groups
         self.scheduler = _build_scheduler(self.optimizer, steps_per_epoch=len(self.train_loader), cfg=cfg)
+        #mixed precision scaler for cuda
         self.scaler = (torch.amp.GradScaler("cuda") if (cfg.amp and self.device.type == "cuda") else None)
 
-        # Step and optional resume
+        #training step counter
         self.step = 0
         if cfg.resume_path:
             try:
@@ -262,13 +266,13 @@ class Trainer:
             except Exception as e:
                 if _is_main_process():
                     print(f"Failed to load checkpoint: {e}")
-
+        #sync all processes after potential resume
         if self.distributed:
             # Keep ranks in sync after potential resume
             dist.barrier()
 
     def _train_one_epoch(self, epoch_idx: int) -> None:
-        # For shuffling to differ across epochs in distributed mode
+        #set epoch for distributed sampler to ensure different shuffling after each epoch
         if self.distributed and isinstance(self.train_loader.sampler, DistributedSampler):
             self.train_loader.sampler.set_epoch(epoch_idx)
 
@@ -289,13 +293,14 @@ class Trainer:
             target_lengths = batch["target_lengths"].to(self.device, non_blocking=True)  # [N]
             input_lengths = batch["input_lengths"].to(self.device, non_blocking=True)    # [N]
             batch_size = images.size(0)
-
+            
+            #validate data integrity
             assert targets.min().item() >= 0 and targets.max().item() < self.model_without_ddp.vocab_size
             assert target_lengths.sum().item() == targets.numel()
             assert (target_lengths > 0).all()
 
             self.optimizer.zero_grad(set_to_none=True)
-
+             #mixed precision training
             if self.cfg.amp:
                 device_type = "cuda" if self.device.type == "cuda" else "cpu"
                 assert self.scaler is not None or device_type != "cuda"
@@ -303,7 +308,7 @@ class Trainer:
                 scale_before = self.scaler.get_scale() if self.scaler is not None else None
 
                 device_type = "cuda" if self.device.type == "cuda" else "cpu"
-
+                #choose the appropriate dtype based on the GPU capability
                 if device_type == "cuda":
                     major, _ = torch.cuda.get_device_capability(torch.cuda.current_device())
                     dtype = torch.bfloat16 if major >= 8 else torch.float16
@@ -327,12 +332,14 @@ class Trainer:
                     overflowed = scale_after < scale_before if scale_before is not None else False
                     did_step = not overflowed
                 else:
+                    #no scaler (CPU training)
                     loss.backward()
                     if self.cfg.grad_clip and self.cfg.grad_clip > 0:
                         torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.grad_clip)
                     self.optimizer.step()
                     did_step = True
             else:
+                #no mixed precision
                 loss = self.model_without_ddp.ctc_step((images, targets, target_lengths, input_lengths))
                 loss.backward()
                 if self.cfg.grad_clip and self.cfg.grad_clip > 0:
@@ -341,6 +348,8 @@ class Trainer:
                 did_step = True
 
             self.step += 1
+
+            #update the learning rate scheduler
             if self.scheduler is not None and did_step:
                 self.scheduler.step()
 
@@ -385,7 +394,7 @@ class Trainer:
             batch_size = images.size(0)
             total_loss += loss.item() * batch_size
             total_count += batch_size
-
+         #aggregate the results across all the processes in distributed learning
         if self.distributed:
             t = torch.tensor([total_loss, total_count], dtype=torch.float64, device=self.device)
             dist.all_reduce(t, op=dist.ReduceOp.SUM)
@@ -394,12 +403,14 @@ class Trainer:
         return total_loss / max(1, total_count)
 
     def fit(self) -> None:
+        #main training loop with the early stopping
         early_stopper = EarlyStopper(self.cfg.early_stopping_patience, self.cfg.early_stopping_delta)
 
         for epoch in range(self.cfg.epochs):
             t0 = time.time()
+            #train for one epoch
             self._train_one_epoch(epoch)
-
+            #validate after grace period
             val_loss = self.validation_loss()
             early_stopper.register_epoch(val_loss)
 
@@ -408,23 +419,27 @@ class Trainer:
                 print(f" epoch {epoch+1}/{self.cfg.epochs} val_loss {val_loss:.4f} time {dt:.1f}s"
                       f" best {early_stopper.best:.4f} "
                       f" bad_epochs {early_stopper.bad_epochs}/{early_stopper.patience}")
-
+                 #save the checkpoint
                 ckpt_path = os.path.join(self.cfg.ckpt_dir, f"model_step{self.step}.pt")
                 _save_checkpoint(self.model_without_ddp, self.optimizer, self.step, ckpt_path)
+            #check early stopping   
             if early_stopper.should_stop():
                 print("Early stopping activated.")
                 break
+         #sync processes after each epoch
         if self.distributed:
             dist.barrier()
 
 if __name__ == "__main__":
+    #enable the tensor core optimization
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     torch.set_float32_matmul_precision("medium")
 
+    #create the trainer and start training
     trainer = Trainer(CFG)
     trainer.fit()
 
-    # Optional cleanup
+    #cleanup the distributed training if active
     if dist.is_available() and dist.is_initialized():
         dist.destroy_process_group()
