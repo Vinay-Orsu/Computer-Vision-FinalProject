@@ -43,7 +43,6 @@ EXISTING_IMAGE_DIR = Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "pa
 # Split sizes
 # ----------------------------------------------------------------------------
 NUM_TRAIN = 120000
-NUM_TEST = 40000
 NUM_VAL = 40000
 
 # ----------------------------------------------------------------------------
@@ -344,7 +343,7 @@ class DatasetGenerator:
     # ------------------------------
     # Public API
     # ------------------------------
-    def write_split(self, split: str, n_images: int, with_labels: bool) -> None:
+    def write_split(self, split: str, n_images: int) -> None:
         split_dir = self.root / split / "images"
         split_dir.mkdir(parents=True, exist_ok=True)
 
@@ -369,17 +368,16 @@ class DatasetGenerator:
 
         # Multiprocessing
         num_processes = min(cpu_count(), 16)
-        worker = partial(_worker_process, with_labels=with_labels, out_w=self.out_w, out_h=self.out_h)
+        worker = partial(_worker_process, out_w=self.out_w, out_h=self.out_h)
 
         labels: List[Dict] = []
         with Pool(processes=num_processes) as pool:
             for result in tqdm(pool.imap(worker, tasks), total=len(tasks), desc=f"Generating {split} images"):
-                if with_labels and result is not None:
+                if result is not None:
                     labels.append(result)
 
-        if with_labels:
-            with open(self.root / split / "labels.json", "w", encoding="utf-8") as f:
-                json.dump(labels, f, indent=4)
+        with open(self.root / split / "labels.json", "w", encoding="utf-8") as f:
+            json.dump(labels, f, indent=4)
 
     # ------------------------------
     # Utilities
@@ -403,7 +401,7 @@ class DatasetGenerator:
 # Worker function for multiprocessing
 # ----------------------------------------------------------------------------
 
-def _worker_process(task: Tuple[str, int, str, Optional[str]], *, with_labels: bool, out_w: int, out_h: int) -> Optional[Dict]:
+def _worker_process(task: Tuple[str, int, str, Optional[str]], *, out_w: int, out_h: int) -> Optional[Dict]:
     mode, global_index, out_dir_str, maybe_existing_path = task
     out_dir = Path(out_dir_str)
     image_id = _id_str(global_index)
@@ -427,16 +425,14 @@ def _worker_process(task: Tuple[str, int, str, Optional[str]], *, with_labels: b
         text = rand_text()
         img, anns = text_composer(text)
         img.save(out_path, quality=95)
-        if with_labels:
-            return {
-                "height": out_h,
-                "width": out_w,
-                "image_id": image_id,
-                "captcha_string": text,
-                "annotations": anns,
-                "source": "synthetic",
-            }
-        return None
+        return {
+            "height": out_h,
+            "width": out_w,
+            "image_id": image_id,
+            "captcha_string": text,
+            "annotations": anns,
+            "source": "synthetic",
+        }
 
 
 # ----------------------------------------------------------------------------
@@ -450,8 +446,7 @@ if __name__ == "__main__":
 
     # Strategy: each split pulls as many images as available from EXISTING_IMAGE_DIR first,
     # then fills the remaining quota with synthetic text images (which include labels if requested).
-    generator.write_split("train", NUM_TRAIN, with_labels=True)
-    generator.write_split("test", NUM_TEST, with_labels=True)
-    generator.write_split("val", NUM_VAL, with_labels=True)
+    generator.write_split("train", NUM_TRAIN)
+    generator.write_split("val", NUM_VAL)
 
     print("Done generating dataset under", root_path / PART)
