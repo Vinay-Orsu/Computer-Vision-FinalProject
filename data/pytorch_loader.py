@@ -37,11 +37,11 @@ class CAPTCHADatasetLabeled(Dataset):
         rows = load_labels(self._labels_file)
 
         image_ids = [str(row.get("image_id", "")).strip() for row in rows]
-        image_paths = [resolve_image_path(self._img_dir, image_id) for image_id in image_ids]
-        texts = [str(row.get("captcha_string", "")).strip() for row in rows]
-        encoded = [self._encode(text) for text in texts]
+        image_paths: List[Path] = [resolve_image_path(self._img_dir, image_id) for image_id in image_ids]
+        texts: List[str] = [str(row.get("captcha_string", "")).strip() for row in rows]
+        encoded: List[torch.Tensor] = [self._encode(text) for text in texts]
 
-        self.samples: List[Tuple[Path, List[torch.Tensor], str]] = list(zip(image_paths, encoded, texts))
+        self.samples: List[Tuple[Path, torch.Tensor, str]] = list(zip(image_paths, encoded, texts))
         print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows.")
 
     def __len__(self) -> int:
@@ -50,7 +50,7 @@ class CAPTCHADatasetLabeled(Dataset):
     def _encode(self, text: str) -> torch.Tensor:
         return torch.tensor([self.char_to_idx[c] for c in text if c in self.char_to_idx], dtype=torch.long)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[torch.Tensor], str]:
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, str]:
         if idx >= len(self):
             raise IndexError(f"Index {idx} out of range (size {len(self)})")
 
@@ -90,14 +90,14 @@ class CAPTCHADatasetUnlabelled(Dataset):
     def __len__(self) -> int:
         return len(self.samples)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, str]:
         image_path = self.samples[idx]
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
-        return img, [], ""
+        return img, torch.empty(0, dtype=torch.long), ""
 
-def captcha_collate_fn(batch):
+def captcha_collate_fn(batch: List[Tuple[torch.Tensor, torch.Tensor, str]]):
     imgs, encoded_texts, texts = zip(*batch)  # imgs: tuple[T.uint8 CxHxW]
-    labeled =  len(encoded_texts) > 0
+    labeled = len(texts) > 0
 
     # Stack and normalize: from uint8 [0..255] to float32 [0..1]
     images = torch.stack(imgs, 0).to(torch.bfloat16).div_(255.0)  # [B,3,160,640]
