@@ -1,7 +1,7 @@
 #!/bin/bash -l
-#SBATCH --job-name=run_a40
+#SBATCH --job-name=run_a40_2
 #SBATCH --partition=a40
-#SBATCH --gres=gpu:a40:1
+#SBATCH --gres=gpu:a40:2
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
@@ -92,7 +92,7 @@ find "$SYNTH_ROOT" -maxdepth 2 -print
 ### -------- Per-run training knobs (override .env defaults) --------
 export BATCH_SIZE=64
 export NUM_WORKERS=16
-export LOG_INTERVAL=200          # ~0.5–1 log/min on most setups; increase if still too chatty
+export LOG_INTERVAL=100          # ~0.5–1 log/min on most setups; increase if still too chatty
 
 ### -------- Launch --------
 # Bind CPU cores close to the GPU, keep one task, and run the module
