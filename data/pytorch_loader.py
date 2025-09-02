@@ -58,7 +58,7 @@ class CAPTCHADatasetLabeled(Dataset):
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
         return img, encoded, text
 
-#Dataset for test splits which may have labeled or unlabeled data.
+#dataset for test splits which may have labeled or unlabeled data.
 class CAPTCHADatasetUnlabelled(Dataset):
     IMG_EXTS = {".png", ".jpg", ".jpeg"}
 
@@ -95,7 +95,7 @@ class CAPTCHADatasetUnlabelled(Dataset):
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
         return img
 
-#Collate function for DataLoader to handle batches of images and variable-length texts.
+#collate function for dataLoader to handle batches of images and variable length texts.
 def captcha_collate_fn(batch):
     images, encoded_texts, texts = zip(*batch)
 
@@ -135,7 +135,7 @@ def captcha_collate_fn(batch):
         "texts": texts,
     }
 
-#Helper to create DataLoader with given dataset and parameters.
+#helper to create dataLoader with given dataset and parameters.
 def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool):
     if ds is None or len(ds) == 0:
         return None
