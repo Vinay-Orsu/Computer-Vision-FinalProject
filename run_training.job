@@ -62,15 +62,32 @@ if [ "$missing" = true ]; then
 fi
 
 echo "[INFO] Staging datasets to $WORKDIR ..."
-tar -xf "$REQ1" -C "$WORKDIR"
-tar -xf "$REQ2" -C "$WORKDIR"
+mkdir -p "$WORKDIR/cv_dataset" "$WORKDIR/synth_dataset"
+tar -xf "$REQ1" -C "$WORKDIR/cv_dataset" --strip-components=1 || {
+  echo "[WARN] Could not strip components for $REQ1; retrying without it."
+  tar -xf "$REQ1" -C "$WORKDIR/cv_dataset"
+}
+
+tar -xf "$REQ2" -C "$WORKDIR/synth_dataset" --strip-components=1 || {
+  echo "[WARN] Could not strip components for $REQ2; retrying without it."
+  tar -xf "$REQ2" -C "$WORKDIR/synth_dataset"
+}
 
 export PROVIDED_ROOT="$WORKDIR/cv_dataset"
 export SYNTH_ROOT="$WORKDIR/synth_dataset"
 
-# print synth dir file structure
+# Verify
+for d in "$PROVIDED_ROOT" "$SYNTH_ROOT"; do
+  if [ ! -d "$d" ]; then
+    echo "[FATAL] Expected directory missing: $d"
+    echo "[DEBUG] Contents of $WORKDIR:"
+    ls -lah "$WORKDIR"
+    exit 1
+  fi
+done
+
 echo "[INFO] Synth dataset structure:"
-find "$SYNTH_ROOT" -print
+find "$SYNTH_ROOT" -maxdepth 2 -print
 
 ### -------- Per-run training knobs (override .env defaults) --------
 export BATCH_SIZE=64
