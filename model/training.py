@@ -53,8 +53,6 @@ class TrainConfig:
     early_stopping_patience: int = 10
     # Any improvement is good.
     early_stopping_delta: float = 0.0
-    # Number of epochs where no validation loss will be calculated to speed up training.
-    validation_grace_period: int = 20
 
     # independent learning rates
     lr_backbone: float = 3e-4
@@ -402,10 +400,8 @@ class Trainer:
             t0 = time.time()
             self._train_one_epoch(epoch)
 
-            val_loss = math.inf
-            if epoch > self.cfg.validation_grace_period:
-                val_loss = self.validation_loss()
-                early_stopper.register_epoch(val_loss)
+            val_loss = self.validation_loss()
+            early_stopper.register_epoch(val_loss)
 
             dt = time.time() - t0
             if _is_main_process():
