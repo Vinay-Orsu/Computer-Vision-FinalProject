@@ -35,9 +35,39 @@ SCRATCH="${TMPDIR:-/tmp}"
 WORKDIR="$SCRATCH/$USER/$SLURM_JOB_ID"
 mkdir -p "$WORKDIR"
 
+echo "[INFO] Checking required dataset archives in \$WORK/datasets ..."
+
+REQ1="$WORK/datasets/cv_dataset.tar"
+REQ2="$WORK/datasets/synth_dataset.tar"
+
+missing=false
+
+if [ ! -f "$REQ1" ]; then
+    echo "[ERROR] Missing required file: $REQ1"
+    missing=true
+fi
+
+if [ ! -f "$REQ2" ]; then
+    echo "[ERROR] Missing required file: $REQ2"
+    missing=true
+fi
+
+if [ "$missing" = true ]; then
+    echo "[DEBUG] Listing folder structure under \$WORK/datasets (if it exists):"
+    if [ -d "$WORK/datasets" ]; then
+        tree -L 2 "$WORK/datasets" || ls -R "$WORK/datasets"
+    else
+        echo "[WARN] Directory \$WORK/datasets does not exist."
+        echo "[DEBUG] Showing folder structure under \$WORK:"
+        tree -L 2 "$WORK" || ls -R "$WORK"
+    fi
+    echo "[FATAL] Required dataset archives are missing. Exiting."
+    exit 1
+fi
+
 echo "[INFO] Staging datasets to $WORKDIR ..."
-tar -xf $WORK/datasets/cv_dataset.tar   -C "$WORKDIR"
-tar -xf $WORK/datasets/synth_dataset.tar -C "$WORKDIR"
+tar -xf "$REQ1" -C "$WORKDIR"
+tar -xf "$REQ2" -C "$WORKDIR"
 
 export PROVIDED_ROOT="$WORKDIR/cv_dataset"
 export SYNTH_ROOT="$WORKDIR/synth_dataset"
