@@ -13,7 +13,7 @@ from model.main_model import MainModel
 
 
 
-#Inference config
+#inference configuration
 class EvalCfg:
     provided_root: str = "cv_dataset"
     batch_size: int = 64
@@ -30,19 +30,20 @@ CFG = EvalCfg()
 
 
 
-# Utilities
+# Utility functions
 def _ensure_dir(p: str | Path) -> Path:
     p = Path(p)
     p.mkdir(parents=True, exist_ok=True)
     return p
 
-
+# load model from checkpoint and set to eval mode
+# optimizer settings don't affect inference
 def _load_model(device: torch.device) -> MainModel:
-
-    #Instantiate MainModel, load weights, move to eval mode.
-    #Optimizer hyperparams in MainModel.__init__ are irrelevant for inference,
-    #so we just construct with defaults that match the architecture.
-
+     """
+     Instantiate MainModel, load weights, move to eval mode.
+     Optimizer hyperparams in MainModel.__init__ are irrelevant for inference,
+     so we just construct with defaults that match the architecture.
+    """
     model = MainModel().to(device)
     ckpt = torch.load(CFG.ckpt_path, map_location="cpu")
 
@@ -52,17 +53,15 @@ def _load_model(device: torch.device) -> MainModel:
     model.eval()
     return model
 
-
+# create CTC decoder function that converts logits to text
+# uses greedy decoding with blank removal and repeat collapse
 def make_ctc_decode_fn(blank_index: int, vocabulary: List[str]) -> Callable[[torch.Tensor, int], str]:
-    #Build a decode function compatible with export_predictions_json:
-    #decode_fn(logits, i) -> string
-    #Uses simple greedy CTC collapse with the model's blank_index and vocabulary.
 
     V = len(vocabulary)
 
     def decode_fn(logits: torch.Tensor, i: int) -> str:
-        # logits: [N, T, C]; pick sample i -> [T, C]
-        # Use argmax path and collapse repeats, removing blanks.
+        """ greedy CTC decode - take the most likely character at each step
+         logits shape: [N, T, C], extract sample i -> [T, C] """
         path = logits[i].argmax(dim=-1)  # [T]
         collapsed = torch.unique_consecutive(path)
         keep = collapsed != blank_index
@@ -73,11 +72,11 @@ def make_ctc_decode_fn(blank_index: int, vocabulary: List[str]) -> Callable[[tor
 
     return decode_fn
 
-# Main
+# Main evaluation function
 def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    # Build provided unlabeled test loaders
+    #load the unlabeled test datasets
     test_loaders = load_test_loaders_unlabeled_provided(
         provided_root=CFG.provided_root,
         batch_size=CFG.batch_size,
@@ -85,22 +84,22 @@ def main() -> None:
         pin_memory=CFG.pin_memory,
     )
 
-    # Load model; we will call it directly since MainModel.forward returns logits [N, T, C]
+    #load the trained model
     model = _load_model(device)
 
-    # Decoder is derived from the loaded model to avoid hardcoding anything
+    #create decoder using model's vocab and blank index
     decode_fn = make_ctc_decode_fn(blank_index=model.blank_index, vocabulary=model.vocabulary)
 
     out_dir = _ensure_dir(CFG.out_dir)
 
-    # Export per part if present
+    # output file mapping for each dataset part
     per_key_out = {
         "provided_p2": out_dir / "predictions_part2.json",
         "provided_p3": out_dir / "predictions_part3.json",
         "provided_p4": out_dir / "predictions_part4.json",
         "both_concat": out_dir / "predictions_provided_all.json",
     }
-
+    # process each dataset and export predictions
     for key, loader in test_loaders.items():
         if not isinstance(loader, DataLoader) or len(loader.dataset) == 0:
             continue
@@ -111,11 +110,11 @@ def main() -> None:
         print(f"[export] {key} -> {out_path}")
         export_predictions_json(
             test_loader=loader,
-            model=model,           # MainModel: images -> logits [N, T, C]
+            model=model,           
             device=device,
             out_json=str(out_path),
             decode_fn=decode_fn,   # uses model.blank_index and model.vocabulary
-            detect_fn=None,        # add a detector if you have one
+            detect_fn=None,        # add character detector if available
             max_items=CFG.max_items,
         )
 
