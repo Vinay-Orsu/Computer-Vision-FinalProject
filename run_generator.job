@@ -8,6 +8,8 @@
 #SBATCH --time=02:00:00
 #SBATCH --output=%x_%j.out
 
+set -euo pipefail
+
 ### -------- Modules & Env --------
 module purge
 module load python
@@ -28,11 +30,53 @@ mkdir -p "$DEST_DIR"
 DEST_TAR="$DEST_DIR/synth_dataset.tar"
 # DEST_TAR_CV="$DEST_DIR/cv_dataset.tar"
 
+# Must match the Python generator's PART constant
+PART="part4"
+
+echo "[INFO] Scratch dir: $SCRATCH"
+echo "[INFO] SYNTH_ROOT:  $SYNTH_ROOT"
+echo "[INFO] DEST_DIR:    $DEST_DIR"
+echo "[INFO] PART:        $PART"
+
 ### -------- Run generator --------
-# Point your generator to write into $SCRATCH
+echo "[INFO] Starting dataset generation..."
 srun --cpu-bind=cores python3 data/generator.py
+echo "[INFO] Generation finished."
+
+### -------- Validate labels --------
+TRAIN_LABELS="$SYNTH_ROOT/$PART/train/labels.json"
+VAL_LABELS="$SYNTH_ROOT/$PART/val/labels.json"
+
+echo "[INFO] Verifying labels.json presence for synthetic splits..."
+missing=0
+
+check_labels() {
+  local path="$1"
+  local split="$2"
+  if [[ -s "$path" ]]; then
+    echo "[OK] Found labels for $split at: $path"
+  else
+    if [[ -e "$path" ]]; then
+      echo "[ERROR] labels.json for $split exists but is empty: $path"
+    else
+      echo "[ERROR] labels.json for $split is missing: $path"
+    fi
+    missing=1
+  fi
+}
+
+check_labels "$TRAIN_LABELS" "train"
+check_labels "$VAL_LABELS" "val"
+
+if [[ "$missing" -ne 0 ]]; then
+  echo "[HINT] Ensure the generator writes labels to \$SYNTH_ROOT/$PART/{train,val}/labels.json."
+  echo "[HINT] Current SYNTH_ROOT is: $SYNTH_ROOT"
+  echo "[ABORT] Packing skipped due to missing labels."
+  exit 1
+fi
 
 ### -------- Package & move --------
-tar -C "$SCRATCH/synth_dataset" -cf "$DEST_TAR" .
+echo "[INFO] All labels present. Proceeding to packaging..."
+tar -C "$SYNTH_ROOT" -cf "$DEST_TAR" .
 # tar -C "$SCRATCH/cv_dataset" -cf "$DEST_TAR_CV" .
 echo "[INFO] Saved dataset to $DEST_TAR"
