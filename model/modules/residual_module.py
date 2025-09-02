@@ -6,28 +6,8 @@ from torch.nn import Dropout
 
 
 class ResidualModule(nn.Module, ABC):
-    """
-    A lightweight superclass that encapsulates the common residual pattern:
-
-      y = activation( main(x) + residual(x) )
-
-    Subclasses only need to implement `forward_main(x) -> torch.Tensor`
-    that produces the main-branch output (typically conv -> norm).
-
-    This class automatically:
-      - Builds a 1x1 projection residual path when in/out channels or stride differ.
-      - Applies the residual addition and activation.
-
-    Usage:
-      class MyResidualBlock(ResidualModule):
-          def __init__(self, in_ch, out_ch, stride=1, activation=None):
-              super().__init__(in_channels=in_ch, out_channels=out_ch, stride=stride, activation=activation)
-              self.conv = nn.Conv2d(in_ch, out_ch, kernel_size=3, stride=stride, padding=1, bias=False)
-              self.bn = nn.BatchNorm2d(out_ch)
-
-          def forward_main(self, x: torch.Tensor) -> torch.Tensor:
-              return self.bn(self.conv(x))
-    """
+    # base class for residual blocks - handles skip connections and projections automatically
+    # subclasses just implement forward_main() with their specific conv/norm operations
 
     def __init__(
         self,
@@ -50,12 +30,12 @@ class ResidualModule(nn.Module, ABC):
         else:
             self.residual_path = None
 
-        # Dropout regularization
+        # dropout for the regularization
         self.drop2d = nn.Dropout2d(p=p_drop2d)
 
-        # Post-add activation
+        # activation after the residual addition
         self.activation = nn.GELU()
-
+     # compute main branch - conv/norm without activation or residual
     @abstractmethod
     def forward_main(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -63,13 +43,13 @@ class ResidualModule(nn.Module, ABC):
         Do not apply activation or add residual here.
         """
         raise NotImplementedError
-
+    # apply projection if input/output shapes don't match
     def project_identity(self, x: torch.Tensor) -> torch.Tensor:
         """Project identity through residual path if needed."""
         if self.residual_path is None:
             return x
         return self.residual_path(x)
-
+    # forward pass with dropout, residual connection, and activation
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Forward pass with residual addition and activation."""
         out = self.forward_main(x)
