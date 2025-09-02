@@ -44,7 +44,7 @@ export SYNTH_ROOT="$WORKDIR/synth_dataset"
 
 ### -------- Per-run training knobs (override .env defaults) --------
 export BATCH_SIZE=64
-export NUM_WORKERS=16
+export NUM_WORKERS=64
 export LOG_INTERVAL=200          # ~0.5–1 log/min on most setups; increase if still too chatty
 
 ### -------- Launch --------
