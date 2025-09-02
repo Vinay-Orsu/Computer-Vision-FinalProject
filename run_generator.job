@@ -2,7 +2,7 @@
 #SBATCH --job-name=gen_alex
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:a40:1
-#SBATCH --cpus-per-task=32
+#SBATCH --cpus-per-task=16
 #SBATCH --time=02:00:00
 #SBATCH --output=%x_%j.out
 
@@ -19,7 +19,7 @@ SCRATCH="${TMPDIR:-/tmp}/synth_${SLURM_JOB_ID}"
 mkdir -p "$SCRATCH"
 
 # Where the generator should write its files
-export NUM_WORKERS=32
+export NUM_WORKERS=16
 export SYNTH_ROOT="$SCRATCH/synth_dataset"
 mkdir -p "$SYNTH_ROOT"
 
