@@ -1,10 +1,8 @@
 #!/bin/bash -l
 #SBATCH --job-name=gen_alex
-#SBATCH --partition=a100
-#SBATCH --gres=gpu:a100:1          # 1 GPU unlocks 16 CPU cores on Alex
-#SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=64
+#SBATCH --gres=gpu:a40:1
+#SBATCH --cpus-per-task=16
 #SBATCH --time=02:00:00
 #SBATCH --output=%x_%j.out
 
@@ -21,6 +19,7 @@ SCRATCH="${TMPDIR:-/tmp}/synth_${SLURM_JOB_ID}"
 mkdir -p "$SCRATCH"
 
 # Where the generator should write its files
+export NUM_WORKERS=16
 export SYNTH_ROOT="$SCRATCH/synth_dataset"
 mkdir -p "$SYNTH_ROOT"
 
