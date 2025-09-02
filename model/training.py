@@ -211,7 +211,7 @@ class Trainer:
 
         # compile model for performance
         if cfg.compile and hasattr(torch, "compile") and not self.distributed:
-            raw_model = torch.compile(raw_model, mode="max-autotune-no-cudagraphs", fullgraph=False, dynamic=True)
+            raw_model = torch.compile(raw_model, mode="max-autotune", fullgraph=False, dynamic=False)
 
         if self.distributed:
             #wrap with the DistributedDataParallel
