@@ -1,4 +1,5 @@
-# script to generate synthetic CAPTCHA images with random augmentations
+"""Generate a synthetic dataset from purely synthetic and augmented data."""
+
 from __future__ import annotations
 import os
 import json
@@ -30,19 +31,27 @@ from util import (
 
 load_dotenv()  # load config from .env file
 
-#dataset paths along with their sizes
+# Config
 DATASET_ROOT = Path(os.getenv("SYNTH_ROOT", "./data/synth_dataset"))
 PART = "part4"
 
-EXISTING_IMAGE_DIR = Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "part2"
+EXISTING_IMAGE_DIR = (
+    Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "part2"
+)
+
 NUM_TRAIN = 120000
 NUM_VAL = 40000
+
 W, H = 640, 160
+
+# Character List
 ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-CHAR_TO_CATID = {c: (int(c) if c.isdigit() else 10 + (ord(c) - ord("A"))) for c in ALPHABET}
+L_MIN, L_MAX = 3, 7
+CHAR_TO_CATID = {
+    c: (int(c) if c.isdigit() else 10 + (ord(c) - ord("A"))) for c in ALPHABET
+}
 
-# map each character to category ID for annotations
-
+# Probabilities for distractors
 P_LARGE_ROT = 0.60  # rotations vs baseline
 P_LINES = 0.50  # line distractors
 P_NOISE = 0.50  # image noise
@@ -51,36 +60,36 @@ P_SYMBOLS = 0.35  # non-ASCII distractors
 P_BLUR = 0.50  # Gaussian blur
 P_OVERLAP = 0.50  # overlapping
 
-#Below are the rotation and distortion settings
+# Rotation and distortion
 ROT_DEG_BASE = 45
 ROT_DEG_LARGE = 180
 SHEAR_MAX = 0.2
 MARGIN_PX = 10
 
-# these were the distractor settings
+# Line Distractors
 LINE_COUNT_RANGE = (1, 2)
 LINE_WIDTH_RANGE = (2, 8)
 LINE_ALPHA_RANGE = (140, 255)
 LINE_LENGTH_RANGE = (200, 600)
 
-# for the Circles
+# Circular Distractors
 CIRCLE_COUNT_RANGE = (2, 4)
 CIRCLE_RADIUS_RANGE = (6, 12)
 
-# for the Symbols
+# Symbol Distractors
 DISTRACTOR_CHARS = list("*#?✓")
 SYMBOL_COUNT_RANGE = (1, 3)
 
-# for Noise and blur settings
+# Noise and Blur
 GAUSS_NOISE_STD_RANGE = (8, 20)  # ~pixel sigma
 SALT_PEPPER_PROB = 0.01
 BLUR_SIGMA_RANGE = (0.8, 1.8)
 
-#for character spacing 
-NEG_GAP_FRAC = 0.35  # how much chars can overlap
+# Character spacing
+NEG_GAP_FRAC = 0.35  # overlap
 POS_GAP_FRAC = 0.15
 
-#for font pools
+# Possible Fonts
 INSTALLED_FONTS = {os.path.basename(f) for f in font_manager.findSystemFonts()}
 
 BASE_FONTS = INSTALLED_FONTS.intersection(
@@ -130,9 +139,10 @@ CHALLENGING_FONTS = INSTALLED_FONTS.intersection(
 
 ALL_FONTS = list(BASE_FONTS.union(CHALLENGING_FONTS))
 
-# The font size in terms of the height of the image. 0.1 -> 10% of the image height.
+# Relative font size to the height of the image.
 FONT_SIZE = (0.15, 0.75)
-#These were the Augmentations pipelines
+
+# Augmentations pipelines
 GLYPH_DISTRACTORS = Compose(
     [
         SymbolDistractors(
@@ -160,28 +170,19 @@ GLYPH_DISTRACTORS = Compose(
 
 FINAL_DEGRADATIONS = Compose(
     [
-        Noise(std_range=GAUSS_NOISE_STD_RANGE, sp_prob=SALT_PEPPER_PROB, p=P_NOISE),
+        Noise(
+            std_range=GAUSS_NOISE_STD_RANGE, sp_prob=SALT_PEPPER_PROB, p=P_NOISE
+        ),
         Blur(sigma_range=BLUR_SIGMA_RANGE, p=P_BLUR),
         Jitter(p=0.60),
     ]
 )
 
-#Create the annotation dict for each character
-def _id_str(n: int) -> str:
-    return f"{n:06d}"
-
-
-def _ann(poly, x, y, ch) -> Dict:
-    # compose the captcha image with the text and random effects
-    return annotation_from_poly(poly, x, y, category_id=CHAR_TO_CATID[ch])
-
-
 
 class DistractorOnlyComposer:
-    """ Adds distractors and degradations on top of an existing clean RGB image.
-
-    Assumes the input image already contains text on a background with no distractors.
-    Does not attempt to infer text or perglyph annotations.
+    """
+    Adds distractors and degradations on top of an existing clean RGB image.
+    Assumes the input already contains text on a background with no distractors.
     """
 
     def __init__(self, out_w: int, out_h: int):
@@ -189,7 +190,8 @@ class DistractorOnlyComposer:
         self.out_h = out_h
 
     def __call__(self, img: Image.Image) -> Image.Image:
-        # Ensure size and mode 
+        """Apply distractors and degradations to the input image."""
+        # Ensure size and mode
         img = img.convert("RGB")
         if img.size != (self.out_w, self.out_h):
             img = img.resize((self.out_w, self.out_h), Image.Resampling.BICUBIC)
@@ -202,13 +204,16 @@ class DistractorOnlyComposer:
 
 
 class TextSynthesisComposer:
-    """Original text-based synthesis pipeline, returning image and annotations."""
+    """
+    Purely synthetic pipeline, returning image and annotations.
+    """
 
     def __init__(self, out_w: int, out_h: int):
         self.out_w = out_w
         self.out_h = out_h
 
     def __call__(self, text_str: str) -> Tuple[Image.Image, List[Dict]]:
+        """Generate an image and annotations for the given text string."""
         height, width = self.out_h, self.out_w
         use_large_rot = random.random() < P_LARGE_ROT
         rot_deg = ROT_DEG_LARGE if use_large_rot else ROT_DEG_BASE
@@ -247,23 +252,27 @@ class TextSynthesisComposer:
 
             if scale < 1.0:
                 # Uniformly resize all glyphs and scale their oriented polygons
-                for i in range(len(pre)):
-                    ch, glyph, poly, gw, gh = pre[i]
-                    new_size = (max(1, int(gw * scale)), max(1, int(gh * scale)))
+                for i, item in enumerate(pre):
+                    ch, glyph, poly, gw, gh = item
+                    new_size = (
+                        max(1, int(gw * scale)),
+                        max(1, int(gh * scale)),
+                    )
                     glyph = glyph.resize(new_size, Image.Resampling.BICUBIC)
                     poly = [(px * scale, py * scale) for (px, py) in poly]
                     pre[i] = [ch, glyph, poly, glyph.size[0], glyph.size[1]]
                 gaps = [int(g * scale) for g in gaps]
 
-            # Final placement (no x clamping necessary now)
-            x_cursor = MARGIN_PX
+            # Final placement
+            x_cursor = MARGIN_PX  # At which x the writing currently is
             for i, (ch, glyph, poly, gw, gh) in enumerate(pre):
-                y = int((height - gh) / 2 + random.randint(-MARGIN_PX, MARGIN_PX))
+                random_offset = random.randint(-MARGIN_PX, MARGIN_PX)
+                y = int((height - gh) / 2 + random_offset)
                 y = max(0, min(y, height - gh))  # keep vertical fully visible
 
                 x = x_cursor
                 comp.alpha_composite(glyph, (x, y))
-                placements.append(_ann(poly, x, y, ch))
+                placements.append(self._ann(poly, x, y, ch))
 
                 x_cursor += gw + gaps[i]
 
@@ -282,14 +291,20 @@ class TextSynthesisComposer:
                 )
                 gw, gh = glyph.size
                 slot_xc = (idx + 0.5) * win_w
-                x = int(slot_xc - gw / 2 + random.randint(-MARGIN_PX, MARGIN_PX))
-                y = int((height - gh) / 2 + random.randint(-MARGIN_PX, MARGIN_PX))
+
+                random_x_offset = random.randint(-MARGIN_PX, MARGIN_PX)
+                x = int(slot_xc - gw / 2 + random_x_offset)
+
+                random_y_offset = random.randint(-MARGIN_PX, MARGIN_PX)
+                y = int((height - gh) / 2 + random_y_offset)
+
                 x = max(0, min(x, width - gw))
                 y = max(0, min(y, height - gh))
-                comp.alpha_composite(glyph, (x, y))
-                placements.append(_ann(poly, x, y, ch))
 
-        # the Glyph-layer distractors
+                comp.alpha_composite(glyph, (x, y))
+                placements.append(self._ann(poly, x, y, ch))
+
+        # Add Glyph Distractors
         comp = GLYPH_DISTRACTORS(comp)
 
         # Solid background + composite
@@ -303,31 +318,49 @@ class TextSynthesisComposer:
 
         return rgb, placements
 
+    def _ann(self, poly, x, y, ch) -> Dict:
+        """Create an annotation dict from the polygon and character."""
+        return annotation_from_poly(poly, x, y, category_id=CHAR_TO_CATID[ch])
+
+
 class DatasetGenerator:
-    def __init__(self, root: Path, part: str, out_w: int, out_h: int, existing_root: Path):
-        self.root = Path(root) / part
+    """Generate a synthetic dataset based on new and augmented samples."""
+
+    def __init__(
+        self,
+        synth_root: Path,
+        part: str,
+        out_w: int,
+        out_h: int,
+        existing_root: Path,
+    ):
+        self.synth_root = synth_root
+        self.part = part
         self.out_w = out_w
         self.out_h = out_h
-        self.existing_root = Path(existing_root)
+        self.existing_root = existing_root
         self.text_composer = TextSynthesisComposer(out_w, out_h)
         self.distractor_only = DistractorOnlyComposer(out_w, out_h)
 
-    # To generate and save a dataset split with a given number of images
     def write_split(self, split: str, n_images: int) -> None:
-        split_dir = self.root / split / "images"
+        """Generate a dataset split including n images."""
+        split_dir = self.synth_root / split / "images"
         split_dir.mkdir(parents=True, exist_ok=True)
 
-        # Phase 1: gather existing images for this split
+        # Gather existing images for this split
         existing_split = self.existing_root / split
         existing_paths = self._gather_existing_images(existing_split)
         use_existing = existing_paths[: min(len(existing_paths), n_images)]
 
-        print(f"Found {len(existing_paths)} images for {existing_split}. Use existing {len(use_existing)} images.")
+        print(
+            f"Use {len(use_existing)} / {len(existing_paths)} images for "
+            f"{existing_split}."
+        )
 
         remaining = n_images - len(use_existing)
 
+        # Add indices to task list
         tasks: List[Tuple[str, int, str, Optional[str]]] = []
-        
         for idx, p in enumerate(use_existing, start=1):
             tasks.append(("existing", idx, str(split_dir), str(p)))
 
@@ -335,30 +368,43 @@ class DatasetGenerator:
             idx = len(use_existing) + i + 1
             tasks.append(("synth", idx, str(split_dir), None))
 
-        # For the Multiprocessing
+        # Enable Multiprocessing for generation
         num_processes = min(cpu_count(), 16)
-        worker = partial(_worker_process, out_w=self.out_w, out_h=self.out_h)
+        worker = partial(
+            self._worker_process, out_w=self.out_w, out_h=self.out_h
+        )
 
-        #For the Existing labels
-        existing_labels = load_labels(self.existing_root / split / "labels.json")
+        # Load existing labels, sort them and filter
+        existing_labels = load_labels(
+            self.existing_root / split / "labels.json"
+        )
+        sorted_labels = sorted(existing_labels, key=lambda row: row["image_id"])
+        labels = sorted_labels[: min(len(existing_labels), n_images)]
 
-        labels: List[Dict] = sorted(existing_labels, key=lambda row: row["image_id"])[:min(len(existing_labels), n_images)]
+        # Loop through task list in parallel
         with Pool(processes=num_processes) as pool:
-            for result in tqdm(pool.imap(worker, tasks), total=len(tasks), desc=f"Generating {split} images"):
+            for result in tqdm(
+                pool.imap(worker, tasks),
+                total=len(tasks),
+                desc=f"Generating {split} images",
+            ):
                 if result is not None:
                     labels.append(result)
 
-        with open(self.root / split / "labels.json", "w", encoding="utf-8") as f:
+        # Write labels to file
+        with open(
+            self.synth_root / split / "labels.json", "w", encoding="utf-8"
+        ) as f:
             json.dump(labels, f, indent=4)
 
-
-    def _gather_existing_images(self, dir: Path) -> List[Path]:
+    def _gather_existing_images(self, directory: Path) -> List[Path]:
+        """Gather all existing images from a directory."""
         patterns = ["**/*.png", "**/*.jpg", "**/*.jpeg"]
         candidates: List[Path] = []
 
-        if dir.exists():
+        if directory.exists():
             for pat in patterns:
-                candidates.extend(dir.glob(pat))
+                candidates.extend(directory.glob(pat))
         elif self.existing_root.exists():
             for pat in patterns:
                 candidates.extend(self.existing_root.glob(pat))
@@ -366,49 +412,61 @@ class DatasetGenerator:
         candidates.sort()
         return candidates
 
+    def _worker_process(
+        self,
+        task: Tuple[str, int, str, Optional[str]],
+        out_w: int,
+        out_h: int,
+    ) -> Optional[Dict]:
+        """Process a single image generation task."""
+        mode, global_index, out_dir_str, maybe_existing_path = task
+        out_dir = Path(out_dir_str)
+        image_id = self._id_str(global_index)
+        out_path = out_dir / f"{image_id}.png"
+
+        # Instantiate local composers.
+        text_composer = TextSynthesisComposer(out_w, out_h)
+        distr_only = DistractorOnlyComposer(out_w, out_h)
+
+        if mode == "existing":
+            # Load existing image, add distractors, save
+            assert maybe_existing_path is not None
+            base_img = Image.open(maybe_existing_path)
+            out_img = distr_only(base_img)
+            out_img.save(out_path, quality=95)
+            # No labels produced for existing images since they already exist
+            return None
+
+        else:
+            # Synthesize new image + labels
+            text = rand_text(ALPHABET, L_MIN, L_MAX)
+            img, anns = text_composer(text)
+            img.save(out_path, quality=95)
+            return {
+                "height": out_h,
+                "width": out_w,
+                "image_id": image_id,
+                "captcha_string": text,
+                "annotations": anns,
+                "source": "synthetic",
+            }
+
+    def _id_str(self, n: int) -> str:
+        """Format the ID as a zero-padded string."""
+        return f"{n:06d}"
 
 
-def _worker_process(task: Tuple[str, int, str, Optional[str]], *, out_w: int, out_h: int) -> Optional[Dict]:
-    mode, global_index, out_dir_str, maybe_existing_path = task
-    out_dir = Path(out_dir_str)
-    image_id = _id_str(global_index)
-    out_path = out_dir / f"{image_id}.png"
-
-    # Instantiate local composers to avoid large object pickling
-    text_composer = TextSynthesisComposer(out_w, out_h)
-    distr_only = DistractorOnlyComposer(out_w, out_h)
-
-    if mode == "existing":
-        # Load existing image, add distractors, save
-        assert maybe_existing_path is not None
-        base_img = Image.open(maybe_existing_path)
-        out_img = distr_only(base_img)
-        out_img.save(out_path, quality=95)
-        # No labels produced for existing images by default, return None
-        return None
-
-    else:
-        # Synthesize new image + labels
-        text = rand_text()
-        img, anns = text_composer(text)
-        img.save(out_path, quality=95)
-        return {
-            "height": out_h,
-            "width": out_w,
-            "image_id": image_id,
-            "captcha_string": text,
-            "annotations": anns,
-            "source": "synthetic",
-        }
-
-
-#This is for the main execution
 if __name__ == "__main__":
     set_seed(545644)
-    root_path = DATASET_ROOT
 
-    generator = DatasetGenerator(root=root_path, part=PART, out_w=W, out_h=H, existing_root=EXISTING_IMAGE_DIR)
+    generator = DatasetGenerator(
+        synth_root=DATASET_ROOT,
+        existing_root=EXISTING_IMAGE_DIR,
+        part=PART,
+        out_w=W,
+        out_h=H,
+    )
     generator.write_split("train", NUM_TRAIN)
     generator.write_split("val", NUM_VAL)
 
-    print("Done generating dataset under", root_path / PART)
+    print("Done generating dataset under", DATASET_ROOT / PART)

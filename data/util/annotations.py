@@ -1,7 +1,6 @@
 """Annotation helpers for oriented polygons and bounding boxes."""
 
 from __future__ import annotations
-
 from typing import Dict, List, Tuple
 
 

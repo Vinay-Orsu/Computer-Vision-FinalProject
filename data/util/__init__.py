@@ -1,49 +1,8 @@
-"""Utility package split from the old data/util.py.
+"""Utility module for dataset generation and augmentation"""
 
-This package re-exports the previous public API to remain backward compatible
-with imports like:
-
-    from util import ...            # when running from data/
-    from data.util import ...       # when importing from project root
-
-"""
-
-from importlib import import_module as _import_module
-
-_rng = _import_module(__name__ + ".rng")
-_structures = _import_module(__name__ + ".structures")
-_data_io = _import_module(__name__ + ".data_io")
-_synth_base = _import_module(__name__ + ".synth_base")
-_fonts = _import_module(__name__ + ".fonts")
-_geometry = _import_module(__name__ + ".geometry")
-_annotations = _import_module(__name__ + ".annotations")
-_transforms = _import_module(__name__ + ".transforms")
-_distractors = _import_module(__name__ + ".distractors")
-_degradations = _import_module(__name__ + ".degradations")
-
-set_seed = _rng.set_seed
-Sample = _structures.Sample
-images_dir = _data_io.images_dir
-labels_path = _data_io.labels_path
-load_labels = _data_io.load_labels
-resolve_image_path = _data_io.resolve_image_path
-rand_bg_color = _synth_base.rand_bg_color
-solid_bg = _synth_base.solid_bg
-rand_text = _synth_base.rand_text
-render_glyph = _fonts.render_glyph
-try_font = _fonts.try_font
-rect_corners = _geometry.rect_corners
-rotate_points = _geometry.rotate_points
-shear_points = _geometry.shear_points
-annotation_from_poly = _annotations.annotation_from_poly
-Transform = _transforms.Transform
-Compose = _transforms.Compose
-LineDistractors = _distractors.LineDistractors
-CircleDistractors = _distractors.CircleDistractors
-SymbolDistractors = _distractors.SymbolDistractors
-Noise = _degradations.Noise
-Blur = _degradations.Blur
-Jitter = _degradations.Jitter
+from __future__ import annotations
+from typing import TYPE_CHECKING
+from importlib import import_module
 
 __all__ = [
     # randomness
@@ -77,3 +36,78 @@ __all__ = [
     "Blur",
     "Jitter",
 ]
+
+# Make type checkers/IDEs see real symbols (signatures & docstrings).
+if TYPE_CHECKING:
+    from .rng import set_seed
+    from .structures import Sample
+    from .data_io import (
+        images_dir,
+        labels_path,
+        load_labels,
+        resolve_image_path,
+    )
+    from .synth_base import rand_bg_color, solid_bg, rand_text
+    from .fonts import render_glyph, try_font
+    from .geometry import rect_corners, rotate_points, shear_points
+    from .annotations import annotation_from_poly
+    from .transforms import Transform, Compose
+    from .distractors import (
+        LineDistractors,
+        CircleDistractors,
+        SymbolDistractors,
+    )
+    from .degradations import Noise, Blur, Jitter
+
+# Lazy runtime loader that preserves docstrings and caches results.
+_attr_to_module = {
+    # randomness
+    "set_seed": ".rng",
+    # data structures
+    "Sample": ".structures",
+    # IO / paths
+    "images_dir": ".data_io",
+    "labels_path": ".data_io",
+    "load_labels": ".data_io",
+    "resolve_image_path": ".data_io",
+    # synth basics
+    "rand_bg_color": ".synth_base",
+    "solid_bg": ".synth_base",
+    "rand_text": ".synth_base",
+    # geometry / fonts / rendering
+    "rect_corners": ".geometry",
+    "rotate_points": ".geometry",
+    "shear_points": ".geometry",
+    "try_font": ".fonts",
+    "render_glyph": ".fonts",
+    "annotation_from_poly": ".annotations",
+    # transforms
+    "Transform": ".transforms",
+    "Compose": ".transforms",
+    "LineDistractors": ".distractors",
+    "CircleDistractors": ".distractors",
+    "SymbolDistractors": ".distractors",
+    # degradations
+    "Noise": ".degradations",
+    "Blur": ".degradations",
+    "Jitter": ".degradations",
+}
+
+
+def __getattr__(name: str):
+    try:
+        modname = _attr_to_module[name]
+    except KeyError as e:
+        raise AttributeError(
+            f"module {__name__!r} has no attribute {name!r}"
+        ) from e
+
+    mod = import_module(__name__ + modname)
+    obj = getattr(mod, name)
+    globals()[name] = obj  # cache so future lookups are fast
+    return obj
+
+
+def __dir__():
+    # Show public API plus any already-loaded names
+    return sorted(set(__all__) | set(globals().keys()))

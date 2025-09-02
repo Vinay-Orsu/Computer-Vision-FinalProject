@@ -11,6 +11,7 @@ from .rng import GLOBAL_RNG
 
 @dataclass
 class Transform:
+    """Base class for image transforms."""
     p: float = 1.0  # Application probability
 
     def __call__(self, img: Image.Image) -> Image.Image:  # pragma: no cover
@@ -18,6 +19,7 @@ class Transform:
 
 
 class Compose:
+    """Compose several transforms together."""
     def __init__(self, transforms: List[Transform]):
         self.transforms = transforms
 

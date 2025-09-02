@@ -1,10 +1,9 @@
 """Geometry helpers for glyph rendering and annotation math."""
 
 from __future__ import annotations
-
+from typing import Iterable
 import math
 import numpy as np
-from typing import Iterable
 
 
 def rect_corners(w: int, h: int) -> np.ndarray:

@@ -9,7 +9,11 @@ from PIL import Image
 
 def rand_bg_color() -> Tuple[int, int, int]:
     """Random background color."""
-    return tuple(random.randint(0, 255) for _ in range(3))
+    return (
+        random.randint(0, 255),
+        random.randint(0, 255),
+        random.randint(0, 255),
+    )
 
 
 def solid_bg(w: int, h: int) -> Image.Image:
@@ -17,10 +21,8 @@ def solid_bg(w: int, h: int) -> Image.Image:
     return Image.new("RGB", (w, h), rand_bg_color())
 
 
-def rand_text() -> str:
+def rand_text(alphabet: list[str], l_min: int, l_max: int) -> str:
     """Generate a random text string for CAPTCHA."""
-    alphabet = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-    l_min, l_max = 3, 7
     length = random.randint(l_min, l_max)
     return "".join(random.choice(alphabet) for _ in range(length))
 

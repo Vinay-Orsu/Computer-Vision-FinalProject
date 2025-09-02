@@ -15,7 +15,9 @@ def _load_ttf(path: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(path, size)
 
 
-def try_font(size: int, pool: List[str]) -> ImageFont.ImageFont:
+def try_font(
+    size: int, pool: List[str]
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     """Try to load a font from the pool, falling back to default if empty."""
     if not pool:
         return ImageFont.load_default()

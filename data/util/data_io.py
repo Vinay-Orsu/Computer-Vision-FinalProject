@@ -8,14 +8,17 @@ from typing import Any, Dict, List
 
 
 def labels_path(dataset_root: Path, part: str, split: str) -> Path:
+    """Get the path to the labels file for a specific dataset split."""
     return dataset_root / part / split / "labels.json"
 
 
 def images_dir(dataset_root: Path, part: str, split: str) -> Path:
+    """Get the path to the images directory for a specific dataset split."""
     return dataset_root / part / split / "images"
 
 
 def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
+    """Load the labels from a JSON file."""
     if not labels_file.exists():
         raise FileNotFoundError(f"labels.json not found at: {labels_file}")
     try:
@@ -33,9 +36,10 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
     return data
 
 
-def resolve_image_path(images_dir: Path, image_id: str) -> Path:
-    images_dir = Path(images_dir)
-    exact = images_dir / image_id
+def resolve_image_path(images_directory: Path, image_id: str) -> Path:
+    """Get the path to a specific image file."""
+    images_directory = Path(images_directory)
+    exact = images_directory / image_id
     if exact.exists():
         return exact
 
@@ -44,24 +48,24 @@ def resolve_image_path(images_dir: Path, image_id: str) -> Path:
     file_extensions = (".png", ".jpg", ".jpeg")
 
     if suffix:
-        cand = images_dir / f"{stem}{suffix}"
+        cand = images_directory / f"{stem}{suffix}"
         if cand.exists():
             return cand
         for ext in file_extensions:
-            cand = images_dir / f"{stem}{ext}"
+            cand = images_directory / f"{stem}{ext}"
             if cand.exists():
                 return cand
     else:
         for ext in file_extensions:
-            cand = images_dir / f"{image_id}{ext}"
+            cand = images_directory / f"{image_id}{ext}"
             if cand.exists():
                 return cand
 
-    matches = list(images_dir.glob(stem + ".*"))
+    matches = list(images_directory.glob(stem + ".*"))
     if matches:
         return matches[0]
 
-    raise FileNotFoundError(f"Image not found for image_id '{image_id}': {images_dir / image_id}")
+    raise FileNotFoundError(f"Image {image_id} not found in {images_directory}")
 
 
 __all__ = ["labels_path", "images_dir", "load_labels", "resolve_image_path"]
