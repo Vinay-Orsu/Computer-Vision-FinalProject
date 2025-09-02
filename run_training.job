@@ -69,6 +69,10 @@ export PROVIDED_ROOT="$WORKDIR/cv_dataset"
 export SYNTH_ROOT="$WORKDIR/synth_dataset"
 
 # print synth dir file structure
+echo "[INFO] Workdir structure:"
+find "$WORKDIR" -print
+
+# print synth dir file structure
 echo "[INFO] Synth dataset structure:"
 find "$SYNTH_ROOT" -print
 
