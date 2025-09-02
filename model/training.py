@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 import os
 import time
 import warnings
@@ -52,6 +53,8 @@ class TrainConfig:
     early_stopping_patience: int = 10
     # Any improvement is good.
     early_stopping_delta: float = 0.0
+    # Number of epochs where no validation loss will be calculated to speed up training.
+    validation_grace_period: int = 20
 
     # independent learning rates
     lr_backbone: float = 3e-4
@@ -68,7 +71,7 @@ class TrainConfig:
     # logging and checkpoints
     log_interval: int = int(os.getenv("LOG_INTERVAL", "200"))
     ckpt_dir: str = os.getenv("CKPT_DIR", "./checkpoints")
-    resume_path: Optional[str] = None # ckpt_dir + "/model_step373100.pt"
+    resume_path: Optional[str] = ckpt_dir + "/model_step5625.pt"
 
 
 CFG = TrainConfig()
@@ -398,8 +401,12 @@ class Trainer:
         for epoch in range(self.cfg.epochs):
             t0 = time.time()
             self._train_one_epoch(epoch)
-            val_loss = self.validation_loss()
-            early_stopper.register_epoch(val_loss)
+
+            val_loss = math.inf
+            if epoch > self.cfg.validation_grace_period:
+                val_loss = self.validation_loss()
+                early_stopper.register_epoch(val_loss)
+
             dt = time.time() - t0
             if _is_main_process():
                 print(f" epoch {epoch+1}/{self.cfg.epochs} val_loss {val_loss:.4f} time {dt:.1f}s"
