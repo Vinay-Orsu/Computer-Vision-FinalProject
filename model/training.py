@@ -122,7 +122,7 @@ class TrainConfig:
     # logging and checkpointing
     log_interval: int = int(os.getenv("LOG_INTERVAL", "200"))
     ckpt_dir: str = os.getenv("CKPT_DIR", "./checkpoints")
-    resume_path: Optional[str] = ckpt_dir + "/model_step5625.pt"
+    resume_path: Optional[str] = ckpt_dir + "/model_step472500.pt"
 
 
 CFG = TrainConfig()

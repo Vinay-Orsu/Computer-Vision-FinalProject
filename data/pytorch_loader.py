@@ -276,8 +276,12 @@ class CAPTCHADatasetUnlabelled(Dataset):
         return image_path, img
 
 
+def _preprocess_image_collate(images: List[torch.Tensor]) -> torch.Tensor:
+    x = torch.stack([i if i.ndim == 3 and i.shape[0] in (1, 3, 4) else i.permute(2, 0, 1) for i in images], 0).float()
+    return x.div_(255) if x.max() > 1 else x
+
 # collate function for dataLoader to handle batches of images and variable length texts.
-def captcha_collate_fn(batch):
+def collate_labelled(batch):
     """
     Collate variable-length sequences into batched tensors for CTC training.
 
@@ -319,22 +323,7 @@ def captcha_collate_fn(batch):
         - texts: [N] raw text strings for debugging/evaluation
     """
     image_paths, images, encoded_texts, texts = zip(*batch)
-
-    tensor_list = []
-    # Normalize mixed tensor formats and handle different input types
-    for img in images:
-        t = img.float()  # Ensure float32 for gradient computation
-        # Normalize uint8 [0,255] to float [0,1] for stable training
-        if t.max() > 1.0:
-            t = t / 255.0
-        # Detect and fix incorrect channel ordering
-        # Standard format should be [C, H, W] with C in {1, 3, 4}
-        if t.ndim == 3 and t.shape[0] not in (1, 3, 4):
-            t = t.permute(2, 0, 1)
-
-        tensor_list.append(t)
-    # Stack into batch tensor - all images must have same dimensions
-    images = torch.stack(tensor_list, 0)
+    images = _preprocess_image_collate(images)
     # Prepare CTC-specific tensors
     target_lengths = [len(seq) for seq in encoded_texts]
     # Flatten targets for CTC loss - maintains sequence boundaries via lengths
@@ -356,7 +345,7 @@ def captcha_collate_fn(batch):
         "texts": texts, }
 
 
-def collate_images_only(batch):
+def collate_unlabelled(batch):
     """
     Collate for unlabeled datasets where each sample is (image_path, image_tensor).
 
@@ -364,16 +353,14 @@ def collate_images_only(batch):
         image_paths: List[str]
         images:      torch.Tensor [B, C, H, W]
     """
-    if len(batch) == 0:
-        return [], torch.empty(0)
-
     image_paths, images = zip(*batch)  # each sample is (path, image)
-    images = torch.stack(images, dim=0)
-    return list(image_paths), images
+    images = _preprocess_image_collate(images)
+
+    return {"paths": image_paths, "images": images, }
 
 
 # helper is used to create a dataLoader with the given dataset and parameters.
-def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool, collate_fn=captcha_collate_fn):
+def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool, collate_fn=collate_labelled):
     """
     Create a DataLoader with optimized settings for training throughput.
 
@@ -623,9 +610,9 @@ def load_test_loaders_unlabeled_provided(*, provided_root: str = "./data/cv_data
     p3_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part3")
     p4_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part4")
 
-    dl_p2 = _make_loader(p2_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_images_only, )
-    dl_p3 = _make_loader(p3_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_images_only, )
-    dl_p4 = _make_loader(p4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_images_only, )
+    dl_p2 = _make_loader(p2_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_unlabelled, )
+    dl_p3 = _make_loader(p3_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_unlabelled, )
+    dl_p4 = _make_loader(p4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_unlabelled, )
     # Combined loader for efficient batch processing
     both = None
     ds_list = [ds for ds in (p2_test, p3_test, p4_test) if len(ds) > 0]
