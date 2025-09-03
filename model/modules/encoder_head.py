@@ -1,4 +1,5 @@
 """Transformer encoder head for CTC text recognition."""
+from typing import Optional
 
 import torch
 
@@ -16,7 +17,7 @@ class EncoderHead(torch.nn.Module):
     4) Project to vocabulary logits (incl. CTC blank).
 
     Shapes:
-        Input : (B, C=d_model, H, W)
+        Input : (B, C, H, W)
         Output: (B, W, vocab_size)
 
     Args:
@@ -27,41 +28,23 @@ class EncoderHead(torch.nn.Module):
         d_ff: Feed-forward inner size.
     """
 
-    def __init__(
-        self,
-        d_model: int,
-        vocab_size: int,
-        num_layers: int = 2,
-        nhead: int = 4,
-        d_ff: int = 1024,
-    ):
+    def __init__(self, d_model: int, vocab_size: int, num_layers: int = 2, nhead: int = 4, d_ff: int = 1024, ):
         super().__init__()
 
         # Collapse height -> 1 while keeping width (sequence length) unchanged.
         self.height_pool = torch.nn.AdaptiveAvgPool2d((1, None))
 
         # Transformer encoder layer configuration
-        encoder_layer = torch.nn.TransformerEncoderLayer(
-            d_model=d_model,
-            nhead=nhead,
-            dim_feedforward=d_ff,
-            batch_first=True,  # Use (B, T, C)
-            activation="gelu",
-            norm_first=True,
-            dropout=0.1,
-        )
+        encoder_layer = torch.nn.TransformerEncoderLayer(d_model=d_model, nhead=nhead, dim_feedforward=d_ff, batch_first=True,  # Use (B, T, C)
+                activation="gelu", norm_first=True, dropout=0.1, )
 
         # Multi-layer encoder for hierarchical context modeling
-        self.encoder = torch.nn.TransformerEncoder(
-            encoder_layer, num_layers=num_layers
-        )
+        self.encoder = torch.nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
 
         self.posenc = SinusoidalPositionalEncoding(d_model)
         self.classifier = torch.nn.Linear(d_model, vocab_size)
 
-    def forward(
-        self, feats: torch.Tensor, key_padding_mask: torch.Tensor | None = None
-    ):
+    def forward(self, feats: torch.Tensor, key_padding_mask: Optional[torch.Tensor] = None):
         """
         Args:
             feats: CNN feature map of shape (B, C, H, W) with C == d_model.
@@ -84,6 +67,6 @@ class EncoderHead(torch.nn.Module):
         # Multi-layer attention processing for character context modeling
         x = self.encoder(x, src_key_padding_mask=key_padding_mask)  # (B, W', C)
 
-        # Project contextualize∂d features to character classification logits
+        # Project contextualized features to character classification logits
         logits = self.classifier(x)  # (B, W', |V|+1)
         return logits
