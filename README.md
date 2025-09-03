@@ -1,87 +1,104 @@
 # ComputerVisionProject
 
-This repository implements a deep learning pipeline for CAPTCHA recognition using PyTorch and PyTorch Lightning. It includes synthetic data generation, dataset loading, model architecture, and optimizer implementation.
+This repository contains our implementation of a CAPTCHA solver for the final project.
 
-## Directory Structure & File Significance
+## 1) Setup
 
-### Root Files
-- **requirements.txt**  
-  Lists Python dependencies: `pillow`, `numpy`, `torch`, `torchvision`.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
 
-- **.gitignore**  
-  Specifies files and directories to be ignored by Git, including Python artifacts, data, logs, and IDE files.
+Tested with Python 3.10+
 
-### `.idea/`
-Contains IDE configuration files for JetBrains IDEs (e.g., PyCharm).
+## 2) Download the provided dataset (cv_dataset)
 
-### `data/`
-- **generator.py**  
-  Generates synthetic CAPTCHA datasets with various augmentations and saves images/labels.
+Place the provided dataset under `data/cv_dataset` with this layout:
 
-- **loader.py**  
-  Loads dataset samples and metadata, providing utilities for random or specific sample retrieval.
+```text
+data/
+  cv_dataset/
+    part2/
+      train/
+        images/            # PNG/JPG files
+        labels.json        # required
+      val/
+        images/
+        labels.json        # required
+      test/
+        images/            # no labels.json (unlabeled)
+    part3/
+      test/
+        images/
+    part4/
+      test/
+        images/
+```
 
-- **util/**  
-  Utility package and data structures for sample representation, image manipulation, and randomization (split from the former `util.py`).
+If `labels.json` is missing for train/val, loaders will error.
 
-- **cv_dataset/**, **synth_dataset/**  
-  Placeholder directories for storing real and synthetic datasets.
+## 3) Configure paths and options in .env
 
-### `model/`
-- **main_model.py**  
-  Defines the main PyTorch Lightning model, including backbone, encoder head, loss, optimizer, and training/validation steps.
+All entrypoints load environment variables via `python-dotenv`. Create a `.env` file at the repo root, e.g.:
 
-- **rlion_optimizer.py**  
-  Implements the RLion optimizer, a refined version of Lion for training neural networks.
+```bash
+# dataset roots
+PROVIDED_ROOT=./data/cv_dataset
+SYNTH_ROOT=./data/synth_dataset
 
-- **triplet_attention.py**  
-  Implements Triplet Attention, enhancing feature extraction by attending to spatial dimensions.
+# training runtime
+BATCH_SIZE=80
+NUM_WORKERS=8
+LOG_INTERVAL=200
+CKPT_DIR=./checkpoints
+```
 
-#### `model/modules/`
-- **backbone.py**  
-  Implements the feature extraction backbone using residual and deformable convolutions with triplet attention.
+## 4) Generate synthetic data (synth_dataset)
 
-- **encoder_head.py**  
-  Collapses height, adds positional encoding, applies a Transformer encoder, and classifies output for CTC loss.
+Writes synthetic CAPTCHAsto `SYNTH_ROOT`.
 
-- **positional_encoding.py**  
-  Provides sinusoidal positional encoding for sequence modeling.
+```bash
+python data/generator.py
+```
 
-- **residual_convolution.py**  
-  Implements a residual convolutional block with batch normalization and GELU activation.
+You can tune synthesis parameters in `data/generator.py`:
 
-- **residual_deformable_convolution.py**  
-  Implements a residual block using deformable convolutions for flexible receptive fields.
+- Counts: `NUM_TRAIN`, `NUM_VAL`
+- Canvas size: `W`, `H`
+- Fonts/augmentations/probabilities
 
-- **residual_module.py**  
-  Abstract base class for residual modules, handling identity projection and activation.
+By default it mixes augmented real images (from `PROVIDED_ROOT/part2`) with fully synthetic ones and writes labels to `SYNTH_ROOT/part4/{train,val}/labels.json`.
 
-### `proposals/`
-Contains project proposal PDFs from team members.
+## 5) Train the model
 
----
+```bash
+python model/training.py
+```
 
-## Usage
+Training loads both: `PROVIDED_ROOT/part2/{train,val}` and `SYNTH_ROOT/part4/{train,val}` and uses the combined loader by default. Checkpoints are saved to `CKPT_DIR` as `model_step{global_step}.pt`.
 
-1. **Install dependencies:**
-   ```sh
-   pip install -r requirements.txt
-2. python data/generator.py
+Resume behavior: the script attempts to resume from `${CKPT_DIR}/model_step472500.pt` (our best model so far) if present. To start fresh, either remove that file or set a different `CKPT_DIR` (or edit `resume_path` in `model/training.py`).
 
-3. python -m lightning run model model/main_model.py -max_epochs 50 -batch_size 64 !! 
+## 6) Evaluate on the validation set
 
-4. python eval.py -checkpoint checkpoints/model.ckpt
+```bash
+python model/val_set_evaluation.py
+```
 
-## Results
-(Will be added once training is complete, like accuracy, loss plots, and example predictions)
+This prints item count, average CTC loss, exact-match accuracy, and Levenshtein Error Rate (LER). It loads the checkpoint from `${CHECKPOINT_ROOT}/model_step472500.pt` by default; set `CHECKPOINT_ROOT` in `.env` or edit the path inside the script.
 
-## References
+## 7) Predict unlabeled test sets and export JSON
 
-- RLion Optimizer: [`model/rlion_optimizer.py`](model/rlion_optimizer.py)
-- Triplet Attention: [`model/triplet_attention.py`](model/modules/triplet_attention.py)
-- Backbone & Modules: [`model/modules/`](model/modules/)
-- Data Utilities: [`data/util/`](data/util/), [`data/loader.py`](data/loader.py), [`data/generator.py`](data/generator.py)
+```bash
+python model/eval_unlabelled.py
+```
 
-------END OF DETAILS --------
+Reads from `${PROVIDED_ROOT}/{part2,part3,part4}/test/images` and writes per-part JSON to `${EVAL_OUT_DIR}`:
 
-For more details, see the docstrings in each file or contact the authors listed in the proposals.
+- `predictions_part2.json`
+- `predictions_part3.json`
+- `predictions_part4.json`
+
+The format matches the training labels schema (with empty annotations by default for inference).

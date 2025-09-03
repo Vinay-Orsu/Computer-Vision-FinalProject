@@ -8,25 +8,24 @@
 #SBATCH --time=20:00:00
 #SBATCH --output=results_%j.out
 
-### -------- Modules & Env --------
+# Modules & Env
 module purge
-module load python                      # preinstalled Python (with conda)
+module load python
 conda activate cv
 
-# Threading hygiene: avoid oversubscription vs. DataLoader workers
+# Threading params
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
 
-# PyTorch memory allocator tuning (helps with fragmentation on long runs)
+# PyTorch memory allocator tuning
 export PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128,expandable_segments:True
 
-### -------- Paths --------
 # Where to write checkpoints on shared storage
 export CKPT_DIR=./checkpoints
 
-### -------- Stage data to node-local SSD for fast I/O --------
+### Stage data to node-local SSD for fast I/O
 SCRATCH="${TMPDIR:-/tmp}"
 WORKDIR="$SCRATCH/$USER/$SLURM_JOB_ID"
 mkdir -p "$WORKDIR"
@@ -89,16 +88,13 @@ done
 echo "[INFO] Synth dataset structure:"
 find "$SYNTH_ROOT" -maxdepth 2 -print
 
-### -------- Per-run training knobs (override .env defaults) --------
+### Per-run training knobs (override .env)
 export BATCH_SIZE=32
 export NUM_WORKERS=16
-export LOG_INTERVAL=50          # ~0.5–1 log/min on most setups; increase if still too chatty
+export LOG_INTERVAL=50
 
-### -------- Launch --------
-# Bind CPU cores close to the GPU, keep one task, and run the module
 echo "[INFO] Starting training ..."
 srun --cpu-bind=cores python -m model.training
 
-### -------- Cleanup (node-local only) --------
 echo "[INFO] Cleaning up $WORKDIR ..."
 rm -rf "$WORKDIR" || true
