@@ -44,7 +44,7 @@ class EvalCfg:
     max_items: Optional[int] = None
 
     # paths
-    ckpt_path: str = "checkpoints/model_final.pt"  # best checkpoint
+    ckpt_path: str = "checkpoints/model_step472500.pt"  # best checkpoint
     out_dir: str = "exports"  # JSON output directory
 
 
