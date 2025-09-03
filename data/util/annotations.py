@@ -7,7 +7,9 @@ from typing import Dict, List, Tuple
 def annotation_from_poly(
     poly: List[Tuple[float, float]], x: int, y: int, category_id: int
 ) -> Dict:
-    """Compute axis-aligned and oriented boxes from polygon and placement."""
+    """
+    Compute axis-aligned and oriented boxes from a polygon and placement.
+    """
     
     # Convert local polygon coordinates to absolute image coordinates
     poly_abs = [(px + x, py + y) for px, py in poly]
