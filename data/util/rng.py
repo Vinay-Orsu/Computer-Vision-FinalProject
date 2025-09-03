@@ -15,13 +15,10 @@ def set_seed(seed: Optional[int]) -> None:
     if seed is None:
         return
 
-    # Recreate a temporary bit generator of the same type with the seed,
-    # then copy its state into the existing one.
     bg = GLOBAL_RNG.bit_generator
-    seeded_bg = type(bg)(seed)  # e.g., PCG64(seed) if bg is PCG64
-    bg.state = seeded_bg.state  # mutate state in place
+    seeded_bg = type(bg)(seed)
+    bg.state = seeded_bg.state
 
-    # Legacy global RNG for compatibility
     np.random.seed(seed)
 
 

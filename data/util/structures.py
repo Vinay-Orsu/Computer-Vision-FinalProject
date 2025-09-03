@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 
 @dataclass(frozen=True)
 class Sample:
-    """Container for a single labeled sample + resolved image path."""
+    """Container for a single labeled sample and resolved image path."""
 
     height: int
     width: int

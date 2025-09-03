@@ -26,24 +26,20 @@ def _norm_box(x: Sequence[float], want_len: int) -> List[float]:
     Raises:
         ValueError: If the coordinate count doesn't match the expected format
     """
+    # Maintains JSON schema consistency for empty detections
     if x is None:
-        return []  # Maintains JSON schema consistency for empty detections
-    # Type normalization prevents JSON serialization errors
+        return []
+
+        # Type normalization prevents JSON serialization errors
     xs = [float(v) for v in x]
+
     # Strict length validation catches format inconsistencies early
     if len(xs) != want_len:
         raise ValueError(f"Expected list length {want_len}, got {len(xs)}")
     return xs
 
 
-def make_json_entry(
-    *,
-    height: int,
-    width: int,
-    image_id_stem: str,
-    captcha_string: str,
-    annotations: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
+def make_json_entry(*, height: int, width: int, image_id_stem: str, captcha_string: str, annotations: Optional[List[Dict[str, Any]]] = None, ) -> Dict[str, Any]:
     """
     Construct formatted JSON entry.
 
@@ -74,18 +70,10 @@ def make_json_entry(
         if out:
             anns_out.append(out)
 
-    return {
-        "height": int(height),  # Explicit type for validator compliance
-        "width": int(width),
-        "image_id": image_id_stem,  # filename
-        "captcha_string": str(captcha_string),  # Decoded prediction text
-        "annotations": anns_out,  # Character-level spatial annotations
-    }
+    return {"height": int(height), "width": int(width), "image_id": image_id_stem, "captcha_string": str(captcha_string), "annotations": anns_out, }
 
 
-def save_entries_to_json(
-    entries: List[Dict[str, Any]], out_path: Union[str, Path]
-) -> None:
+def save_entries_to_json(entries: List[Dict[str, Any]], out_path: Union[str, Path]) -> None:
     """
     Write prediction entries to JSON with proper encoding and formatting.
 
@@ -93,23 +81,16 @@ def save_entries_to_json(
         entries: List of prediction dictionaries to serialize
         out_path: Output JSON file path
     """
-
+    # Create the output directory if it does not exist.
     out_path = Path(out_path)
-    # Create output directory structure - prevents FileNotFoundError
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    # UTF-8 encoding handles Unicode CAPTCHA text correctly
+
     with out_path.open("w", encoding="utf-8") as f:
         json.dump(entries, f, ensure_ascii=False, indent=4)
 
 
 @torch.no_grad()
-def export_predictions_json(
-    *,
-    test_loader: DataLoader,
-    model: MainModel,
-    device: torch.device,
-    out_json: Union[str, Path],
-) -> None:
+def export_predictions_json(*, test_loader: DataLoader, model: MainModel, device: torch.device, out_json: Union[str, Path], ) -> None:
     """
     Export model predictions to cJSON file.
 
@@ -118,12 +99,9 @@ def export_predictions_json(
         model: Trained model for inference
         device: Target device for computation
         out_json: Output JSON file path
-        decode_fn: Function mapping (logits, batch_index) -> string
-        detect_fn: Optional function mapping images -> List[List[detection_dict]]
-        max_items: Optional limit for debugging/testing runs
     """
 
-    # Ensure evaluation mode - disables dropout/batchnorm randomness
+    # Enable evaluation mode for the model.
     model.eval().to(device)
 
     entries: List[Dict[str, Any]] = []
@@ -141,13 +119,7 @@ def export_predictions_json(
         # Build JSON entries maintaining dataset order
         for j in range(N):
             image_id_stem = paths[j].stem
-            entry = make_json_entry(
-                height=int(H),
-                width=int(W),
-                image_id_stem=image_id_stem,
-                captcha_string=pred_texts[j],
-                annotations=pred_anns[j],
-            )
+            entry = make_json_entry(height=int(H), width=int(W), image_id_stem=image_id_stem, captcha_string=pred_texts[j], annotations=pred_anns[j], )
             entries.append(entry)
 
     save_entries_to_json(entries, out_json)

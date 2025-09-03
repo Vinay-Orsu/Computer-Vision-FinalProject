@@ -32,10 +32,7 @@ class EvalConfig:
     pin_memory: bool = True
 
     # model & runtime
-    # model_step472500: # ctc_loss : 0.5400 # exact_match_acc : 61.78% # ler : 0.105
-    # model_step405000: # ctc_loss : 0.5445 # exact_match_acc : 60.41% # ler : 0.109
-
-    ckpt: str = str(Path(os.getenv("CHECKPOINT_ROOT", "../checkpoints")) / "model_step410625.pt")
+    ckpt: str = str(Path(os.getenv("CHECKPOINT_ROOT", "../checkpoints")) / "model_step472500.pt")
 
     # reporting
     top_k_mistakes: int = 0

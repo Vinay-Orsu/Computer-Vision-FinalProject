@@ -36,7 +36,7 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
 
 def resolve_image_path(images_directory: Path, image_id: str) -> Path:
     """ Find image file, trying different extensions if needed."""
-    
+
     images_directory = Path(images_directory)
     exact = images_directory / image_id
     if exact.exists():
@@ -44,10 +44,9 @@ def resolve_image_path(images_directory: Path, image_id: str) -> Path:
 
     p = Path(image_id)
     stem, suffix = p.stem, p.suffix.lower()
-    file_extensions = (".png", ".jpg", ".jpeg")
+    file_extensions = {".png", ".jpg", ".jpeg"}
 
     if suffix:
-        
         cand = images_directory / f"{stem}{suffix}"
         if cand.exists():
             return cand
