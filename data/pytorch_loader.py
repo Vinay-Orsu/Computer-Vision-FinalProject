@@ -12,14 +12,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Tuple, Dict, Optional
 
-import numpy as np
-import torchvision.io
-from PIL import Image
 import torch
+import torchvision.io
 from torch.utils.data import Dataset, DataLoader, ConcatDataset
+from torchvision.io import ImageReadMode
 
 from data.util import images_dir, labels_path, load_labels, resolve_image_path
-from torchvision.io import ImageReadMode
 
 
 # Dataset for labeled splits only.
@@ -50,13 +48,7 @@ class CAPTCHADatasetLabeled(Dataset):
     difficult to debug post-training.
     """
 
-    def __init__(
-        self,
-        root: str,
-        part: str,
-        split: str,
-        vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-    ):
+    def __init__(self, root: str, part: str, split: str, vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", ):
         """
         Initialize labeled dataset with vocabulary encoding and path validation.
 
@@ -104,21 +96,14 @@ class CAPTCHADatasetLabeled(Dataset):
 
         image_ids = [str(row.get("image_id", "")).strip() for row in rows]
         # Resolve all paths during initialization - trades memory for I/O performance
-        image_paths = [
-            resolve_image_path(self._img_dir, image_id)
-            for image_id in image_ids
-        ]
+        image_paths = [resolve_image_path(self._img_dir, image_id) for image_id in image_ids]
         texts = [str(row.get("captcha_string", "")).strip() for row in rows]
         # Pre-encode all texts to eliminate character mapping overhead during training
         encoded = [self._encode(text) for text in texts]
 
         # Zip maintains alignment between paths, encodings, and raw text
-        self.samples: List[Tuple[Path, str, str]] = list(
-            zip(image_paths, encoded, texts)
-        )
-        print(
-            f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows."
-        )
+        self.samples: List[Tuple[Path, list[int], str]] = list(zip(image_paths, encoded, texts))
+        print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows.", )
 
     def __len__(self) -> int:
         """
@@ -148,7 +133,7 @@ class CAPTCHADatasetLabeled(Dataset):
         """
         return [self.char_to_idx[c] for c in text if c in self.char_to_idx]
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, List[int], str]:
+    def __getitem__(self, idx: int) -> Tuple[Path, torch.Tensor, List[int], str]:
         """
         Load and return an image tensor with encoded labels for training.
 
@@ -189,7 +174,7 @@ class CAPTCHADatasetLabeled(Dataset):
         image_path, encoded, text = self.samples[idx]
         # torchvision.io 3-5x faster than PIL for JPEG, direct tensor output
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
-        return img, encoded, text
+        return image_path, img, encoded, text
 
 
 # dataset for test splits, which may have labeled or unlabeled data.
@@ -222,11 +207,7 @@ class CAPTCHADatasetUnlabelled(Dataset):
 
     IMG_EXTS = {".png", ".jpg", ".jpeg"}
 
-    def __init__(
-        self,
-        root: str,
-        part: str,
-    ):
+    def __init__(self, root: str, part: str, ):
         """
         Initialize unlabeled dataset with file discovery and validation.
 
@@ -261,33 +242,22 @@ class CAPTCHADatasetUnlabelled(Dataset):
         self.samples: List[Path] = []
         # Ensure this is actually unlabeled data
         if self._labels_file.exists():
-            raise FileExistsError(
-                f"Found labels.json {self._labels_file} for unlabelled dataset."
-            )
+            raise FileExistsError(f"Found labels.json {self._labels_file} for unlabelled dataset.", )
         # Graceful handling of missing directories
         if not self._img_dir.exists():
             print(f"Warning: images folder not found: {self._img_dir}")
         # Discover image files with multiple format support
-        candidate_paths = [
-            p
-            for p in self._img_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in self.IMG_EXTS
-        ]
+        candidate_paths = [p for p in self._img_dir.iterdir() if p.is_file() and p.suffix.lower() in self.IMG_EXTS]
         # Sort for deterministic ordering across systems
-        self.samples = [
-            resolve_image_path(self._img_dir, path)
-            for path in sorted(candidate_paths)
-        ]
+        self.samples = [resolve_image_path(self._img_dir, path) for path in sorted(candidate_paths)]
 
-        print(
-            f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images"
-        )
+        print(f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images", )
 
     def __len__(self) -> int:
         """Return dataset size for batch processing calculation."""
         return len(self.samples)
 
-    def __getitem__(self, idx: int):
+    def __getitem__(self, idx: int) -> Tuple[Path, torch.Tensor]:
         """
         Load image tensor for prediction without labels.
 
@@ -303,7 +273,7 @@ class CAPTCHADatasetUnlabelled(Dataset):
         """
         image_path = self.samples[idx]
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
-        return img
+        return image_path, img
 
 
 # collate function for dataLoader to handle batches of images and variable length texts.
@@ -348,30 +318,20 @@ def captcha_collate_fn(batch):
         - input_lengths: [N] model output sequence lengths
         - texts: [N] raw text strings for debugging/evaluation
     """
-    images, encoded_texts, texts = zip(*batch)
+    image_paths, images, encoded_texts, texts = zip(*batch)
 
     tensor_list = []
     # Normalize mixed tensor formats and handle different input types
     for img in images:
-        if isinstance(img, torch.Tensor):
-            t = img.float()  # Ensure float32 for gradient computation
-            # Normalize uint8 [0,255] to float [0,1] for stable training
-            if t.max() > 1.0:
-                t = t / 255.0
-            # Detect and fix incorrect channel ordering
-            # Standard format should be [C, H, W] with C in {1, 3, 4}
-            if t.ndim == 3 and t.shape[0] not in (1, 3, 4):
-                t = t.permute(2, 0, 1)
-        else:
-            # Handle PIL Images or numpy arrays
-            arr = np.array(
-                img, copy=True
-            )  # Defensive copy prevents modification
-            # Add channel dimension for grayscale images
-            if arr.ndim == 2:
-                arr = arr[..., None]
-            # Convert numpy to tensor with proper normalization
-            t = torch.from_numpy(arr).permute(2, 0, 1).float() / 255.0
+        t = img.float()  # Ensure float32 for gradient computation
+        # Normalize uint8 [0,255] to float [0,1] for stable training
+        if t.max() > 1.0:
+            t = t / 255.0
+        # Detect and fix incorrect channel ordering
+        # Standard format should be [C, H, W] with C in {1, 3, 4}
+        if t.ndim == 3 and t.shape[0] not in (1, 3, 4):
+            t = t.permute(2, 0, 1)
+
         tensor_list.append(t)
     # Stack into batch tensor - all images must have same dimensions
     images = torch.stack(tensor_list, 0)
@@ -388,22 +348,16 @@ def captcha_collate_fn(batch):
     input_lengths = torch.full((len(images),), steps, dtype=torch.long)
 
     return {
+        "paths": image_paths,
         "images": images,
-        "targets": (
-            torch.tensor(flattened := flat_targets, dtype=torch.long)
-            if flat_targets
-            else torch.empty(0, dtype=torch.long)
-        ),
+        "targets": (torch.tensor(flattened := flat_targets, dtype=torch.long) if flat_targets else torch.empty(0, dtype=torch.long)),
         "target_lengths": torch.tensor(target_lengths, dtype=torch.long),
         "input_lengths": input_lengths,
-        "texts": texts,
-    }
+        "texts": texts, }
 
 
 # helper is used to create a dataLoader with the given dataset and parameters.
-def _make_loader(
-    ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool
-):
+def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool, ):
     """
     Create a DataLoader with optimized settings for training throughput.
 
@@ -439,14 +393,7 @@ def _make_loader(
     """
     if ds is None or len(ds) == 0:
         return None
-    return DataLoader(
-        ds,
-        batch_size=batch_size,
-        shuffle=shuffle,
-        num_workers=num_workers,
-        collate_fn=captcha_collate_fn,  # Required for variable length sequences
-        pin_memory=pin_memory,
-    )
+    return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers, collate_fn=captcha_collate_fn, pin_memory=pin_memory)
 
 
 def _safe_len(ds):
@@ -475,14 +422,7 @@ def _safe_len(ds):
 
 
 # Train loaders are provided from part2 (train) and from synthetic part4 (train)
-def load_train_loaders(
-    *,
-    provided_root: str = "./data/cv_dataset",
-    synth_root: str = "./data/synth_dataset",
-    batch_size: int = 64,
-    num_workers: int = 0,
-    pin_memory: bool = False,
-) -> Dict[str, Optional[DataLoader]]:
+def load_train_loaders(*, provided_root: str = "./data/cv_dataset", synth_root: str = "./data/synth_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
     """
     Create training data loaders from the provided and synthetic datasets.
 
@@ -522,54 +462,23 @@ def load_train_loaders(
         Dictionary containing individual and combined training loaders
     """
 
-    p2_train = CAPTCHADatasetLabeled(
-        root=provided_root, part="part2", split="train"
-    )
-    s4_train = CAPTCHADatasetLabeled(
-        root=synth_root, part="part4", split="train"
-    )
+    p2_train = CAPTCHADatasetLabeled(root=provided_root, part="part2", split="train", )
+    s4_train = CAPTCHADatasetLabeled(root=synth_root, part="part4", split="train", )
 
-    dl_p2 = _make_loader(
-        p2_train,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=True,
-    )
-    dl_s4 = _make_loader(
-        s4_train,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=True,
-    )
+    dl_p2 = _make_loader(p2_train, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=True, )
+    dl_s4 = _make_loader(s4_train, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=True, )
 
     both = None
     if dl_p2 is not None and dl_s4 is not None:
         both_ds = ConcatDataset([p2_train, s4_train])
-        both = _make_loader(
-            both_ds,
-            batch_size=batch_size,
-            num_workers=num_workers,
-            pin_memory=pin_memory,
-            shuffle=True,
-        )
+        both = _make_loader(both_ds, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=True, )
 
-    print(
-        f"[train] provided/part2/train={_safe_len(p2_train)}  synthetic/part4/train={_safe_len(s4_train)}  both={_safe_len(both.dataset) if both else 0}"
-    )
+    print(f"[train] provided/part2/train={_safe_len(p2_train)}  synthetic/part4/train={_safe_len(s4_train)}  both={_safe_len(both.dataset) if both else 0}", )
     return {"provided_p2": dl_p2, "synthetic_p4": dl_s4, "both_concat": both}
 
 
 # Validation loaders are provided from part2 (val) and from synthetic part4 (val)
-def load_val_loaders(
-    *,
-    provided_root: str = "./data/cv_dataset",
-    synth_root: str = "./data/synth_dataset",
-    batch_size: int = 64,
-    num_workers: int = 0,
-    pin_memory: bool = False,
-) -> Dict[str, Optional[DataLoader]]:
+def load_val_loaders(*, provided_root: str = "./data/cv_dataset", synth_root: str = "./data/synth_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
     """
     Create validation data loaders for model evaluation and early stopping.
 
@@ -605,51 +514,23 @@ def load_val_loaders(
         Dictionary containing individual and combined validation loaders
     """
 
-    p2_val = CAPTCHADatasetLabeled(
-        root=provided_root, part="part2", split="val"
-    )
+    p2_val = CAPTCHADatasetLabeled(root=provided_root, part="part2", split="val", )
     s4_val = CAPTCHADatasetLabeled(root=synth_root, part="part4", split="val")
 
-    dl_p2 = _make_loader(
-        p2_val,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=False,
-    )
-    dl_s4 = _make_loader(
-        s4_val,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=False,
-    )
+    dl_p2 = _make_loader(p2_val, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
+    dl_s4 = _make_loader(s4_val, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
 
     both = None
     if dl_p2 is not None and dl_s4 is not None:
         both_ds = ConcatDataset([p2_val, s4_val])
-        both = _make_loader(
-            both_ds,
-            batch_size=batch_size,
-            num_workers=num_workers,
-            pin_memory=pin_memory,
-            shuffle=False,
-        )  # Maintain deterministic evaluation
+        both = _make_loader(both_ds, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )  # Maintain deterministic evaluation
 
-    print(
-        f"[val] provided/part2/val={_safe_len(p2_val)}  synthetic/part4/val={_safe_len(s4_val)}  both={_safe_len(both.dataset) if both else 0}"
-    )
+    print(f"[val] provided/part2/val={_safe_len(p2_val)}  synthetic/part4/val={_safe_len(s4_val)}  both={_safe_len(both.dataset) if both else 0}", )
     return {"provided_p2": dl_p2, "synthetic_p4": dl_s4, "both_concat": both}
 
 
 # test data with labels are just from synthetic p4!
-def load_test_loaders_labeled(
-    *,
-    synth_root: str = "./data/synth_dataset",
-    batch_size: int = 64,
-    num_workers: int = 0,
-    pin_memory: bool = False,
-) -> Dict[str, Optional[DataLoader]]:
+def load_test_loaders_labeled(*, synth_root: str = "./data/synth_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
     """
     Create a labeled test data loader for final model evaluation.
 
@@ -680,13 +561,7 @@ def load_test_loaders_labeled(
     """
 
     s4_test = CAPTCHADatasetLabeled(root=synth_root, part="part4", split="test")
-    dl_s4 = _make_loader(
-        s4_test,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=False,
-    )
+    dl_s4 = _make_loader(s4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
 
     print(f"[test:labeled] synthetic/part4/test={_safe_len(s4_test)}")
     # For backward compatibility, you can keep 'provided_p2': None as a key if you want:
@@ -694,13 +569,7 @@ def load_test_loaders_labeled(
 
 
 # Unlabeled test stuff for the parts 2,3,4.
-def load_test_loaders_unlabeled_provided(
-    *,
-    provided_root: str = "./data/cv_dataset",
-    batch_size: int = 64,
-    num_workers: int = 0,
-    pin_memory: bool = False,
-) -> Dict[str, Optional[DataLoader]]:
+def load_test_loaders_unlabeled_provided(*, provided_root: str = "./data/cv_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
     """
     Create unlabeled test loaders for final submission generation.
 
@@ -738,51 +607,20 @@ def load_test_loaders_unlabeled_provided(
     p3_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part3")
     p4_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part4")
 
-    dl_p2 = _make_loader(
-        p2_test,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=False,
-    )
-    dl_p3 = _make_loader(
-        p3_test,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=False,
-    )
-    dl_p4 = _make_loader(
-        p4_test,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        pin_memory=pin_memory,
-        shuffle=False,
-    )
+    dl_p2 = _make_loader(p2_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
+    dl_p3 = _make_loader(p3_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
+    dl_p4 = _make_loader(p4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
     # Combined loader for efficient batch processing
     both = None
     ds_list = [ds for ds in (p2_test, p3_test, p4_test) if len(ds) > 0]
     if ds_list:
         both_ds = ConcatDataset(ds_list)
-        both = _make_loader(
-            both_ds,
-            batch_size=batch_size,
-            num_workers=num_workers,
-            pin_memory=pin_memory,
-            shuffle=False,
-        )  # Maintain submission reproducibility
+        both = _make_loader(both_ds, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )  # Maintain submission reproducibility
 
-    print(
-        f"[test:provided-unlabeled] part2/test={_safe_len(p2_test)}  "
-        f"part3/test={_safe_len(p3_test)}  part4/test={_safe_len(p4_test)}  "
-        f"both={_safe_len(both.dataset) if both else 0}"
-    )
-    return {
-        "provided_p2": dl_p2,
-        "provided_p3": dl_p3,
-        "provided_p4": dl_p4,
-        "both_concat": both,
-    }
+    print(f"[test:provided-unlabeled] part2/test={_safe_len(p2_test)}  "
+          f"part3/test={_safe_len(p3_test)}  part4/test={_safe_len(p4_test)}  "
+          f"both={_safe_len(both.dataset) if both else 0}", )
+    return {"provided_p2": dl_p2, "provided_p3": dl_p3, "provided_p4": dl_p4, "both_concat": both, }
 
 
 # Example usage (for testing purposes) (Optional)
@@ -795,20 +633,10 @@ if __name__ == "__main__":
     enable testing on resource-constrained development systems.
     """
     # Training loaders with data mixing
-    train = load_train_loaders(
-        provided_root="cv_dataset",
-        synth_root="data/synth_dataset",
-        batch_size=2,
-    )
+    train = load_train_loaders(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2, )
     # Validation loaders for model evaluation
-    val = load_val_loaders(
-        provided_root="cv_dataset",
-        synth_root="data/synth_dataset",
-        batch_size=2,
-    )
+    val = load_val_loaders(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2, )
     # Labeled test for final evaluation
     # test_lab = load_test_loaders_labeled(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2)
     # Unlabeled test for submission generation
-    test_unlab = load_test_loaders_unlabeled_provided(
-        provided_root="cv_dataset", batch_size=2
-    )
+    test_unlab = load_test_loaders_unlabeled_provided(provided_root="cv_dataset", batch_size=2, )
