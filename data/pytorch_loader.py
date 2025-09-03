@@ -348,7 +348,7 @@ def captcha_collate_fn(batch):
                 arr = arr[..., None]
             # Convert numpy to tensor with proper normalization
             t = torch.from_numpy(arr).permute(2, 0, 1).float() / 255.0
-        tensor_list.append(t
+        tensor_list.append(t)
     # Stack into batch tensor - all images must have same dimensions                     
     images = torch.stack(tensor_list, 0)
     # Prepare CTC-specific tensors
@@ -692,6 +692,6 @@ if __name__ == "__main__":
     #Validation loaders for model evaluation
     val = load_val_loaders(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2)
     # Labeled test for final evaluation
-    test_lab = load_test_loaders_labeled(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2)
+    # test_lab = load_test_loaders_labeled(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2)
     # Unlabeled test for submission generation
     test_unlab = load_test_loaders_unlabeled_provided(provided_root="cv_dataset", batch_size=2)
