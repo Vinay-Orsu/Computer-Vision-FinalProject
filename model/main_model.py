@@ -5,7 +5,7 @@ from typing import List, Optional, Tuple
 import torch
 from torch import nn
 
-from model.modules.CTCLoss import CTCLoss
+from model.modules.ctc_loss import CTCLoss
 from model.modules.backbone import Backbone
 from model.modules.encoder_head import EncoderHead
 
