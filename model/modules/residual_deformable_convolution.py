@@ -222,7 +222,7 @@ class ResidualDeformableConvolutionModule(ResidualModule):
         
         # Apply deformable convolution with predicted offsets for adaptive sampling
         # Bilinear interpolation used for non-integer offset positions
-        out = self.conv(x, offset
+        out = self.conv(x, offset)
                        
         # Normalize feature distributions for training stability and faster convergence
         # Essential after deformable conv due to variable sampling patterns

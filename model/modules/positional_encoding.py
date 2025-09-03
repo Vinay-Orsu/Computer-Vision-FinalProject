@@ -65,8 +65,8 @@ class SinusoidalPositionalEncoding(torch.nn.Module):
     information critical for character alignment.
     """
     def __init__(self, d_model: int, max_len: int = 10000):
-         """
-         Initialize fixed sinusoidal encoding with optimized frequency patterns.
+        """
+        Initialize fixed sinusoidal encoding with optimized frequency patterns.
         
         Parameter selection and mathematical constraints:
         

@@ -59,8 +59,8 @@ class Backbone(torch.nn.Module):
     reduces accuracy by 3-5% on distorted text.
     """
     def __init__(self, in_ch=3):
-         """
-         Initialize backbone with progressive feature extraction stages.
+        """
+        Initialize backbone with progressive feature extraction stages.
         
         Architectural parameter selection and failure modes:
         
