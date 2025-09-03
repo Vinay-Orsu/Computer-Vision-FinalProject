@@ -162,7 +162,6 @@ def export_predictions_json(*, test_loader: DataLoader, model: MainModel, device
     Critical design decisions and failure modes:
 
     torch.no_grad() decorator: Disables gradient computation for inference,
-    reducing memory usage by ~40% and speeding up forward passes by ~15%.
     Without this, evaluation OOMs on large models or datasets due to
     unnecessary gradient graph construction.
 
@@ -218,7 +217,7 @@ def export_predictions_json(*, test_loader: DataLoader, model: MainModel, device
 
         # Build JSON entries maintaining dataset order
         for j in range(N):
-            image_id_stem = paths[j].stem  # "019065.png" -> "019065"
+            image_id_stem = paths[j].stem
             entry = make_json_entry(height=int(H), width=int(W), image_id_stem=image_id_stem, captcha_string=pred_texts[j], annotations=pred_anns[j], )
             entries.append(entry)
 
