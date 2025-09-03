@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 import random
 from typing import List, Tuple
+
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .rng import GLOBAL_RNG
 from .fonts import render_glyph
+from .rng import GLOBAL_RNG
 from .transforms import Transform
 
 
@@ -22,14 +23,7 @@ class LineDistractors(Transform):
     line_length_range: inclusive pixel length of each line
     """
 
-    def __init__(
-        self,
-        count_range: Tuple[int, int],
-        width_range: Tuple[int, int],
-        alpha_range: Tuple[int, int],
-        line_length_range: Tuple[int, int],
-        p: float = 1.0,
-    ):
+    def __init__(self, count_range: Tuple[int, int], width_range: Tuple[int, int], alpha_range: Tuple[int, int], line_length_range: Tuple[int, int], p: float = 1.0):
         super().__init__(p)
         self.count_range = count_range
         self.width_range = width_range
@@ -49,39 +43,24 @@ class LineDistractors(Transform):
         y0 = GLOBAL_RNG.integers(0, h, size=n)
 
         angles = GLOBAL_RNG.random(n) * (2.0 * math.pi)
-        lengths = GLOBAL_RNG.integers(
-            self.line_length_range[0], self.line_length_range[1] + 1, size=n
-        )
+        lengths = GLOBAL_RNG.integers(self.line_length_range[0], self.line_length_range[1] + 1, size=n)
 
         x1 = (x0 + np.cos(angles) * lengths).astype(np.int32)
         y1 = (y0 + np.sin(angles) * lengths).astype(np.int32)
         x1 = np.clip(x1, 0, w - 1)
         y1 = np.clip(y1, 0, h - 1)
 
-        widths = GLOBAL_RNG.integers(
-            self.width_range[0], self.width_range[1] + 1, size=n
-        )
+        widths = GLOBAL_RNG.integers(self.width_range[0], self.width_range[1] + 1, size=n)
         widths = np.maximum(widths, 1)
 
         rgb = GLOBAL_RNG.integers(0, 256, size=(n, 3), dtype=np.uint8)
-        alpha = GLOBAL_RNG.integers(
-            self.alpha_range[0], self.alpha_range[1] + 1, size=n, dtype=np.uint8
-        )
+        alpha = GLOBAL_RNG.integers(self.alpha_range[0], self.alpha_range[1] + 1, size=n, dtype=np.uint8)
 
         overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay)
 
         for i in range(n):
-            draw.line(
-                (int(x0[i]), int(y0[i]), int(x1[i]), int(y1[i])),
-                fill=(
-                    int(rgb[i, 0]),
-                    int(rgb[i, 1]),
-                    int(rgb[i, 2]),
-                    int(alpha[i]),
-                ),
-                width=int(widths[i]),
-            )
+            draw.line((int(x0[i]), int(y0[i]), int(x1[i]), int(y1[i])), fill=(int(rgb[i, 0]), int(rgb[i, 1]), int(rgb[i, 2]), int(alpha[i]),), width=int(widths[i]), )
 
         img_rgba.alpha_composite(overlay)
         return img_rgba
@@ -90,12 +69,7 @@ class LineDistractors(Transform):
 class CircleDistractors(Transform):
     """Draw random circles on the image as distractors."""
 
-    def __init__(
-        self,
-        count_range: Tuple[int, int],
-        radius_range: Tuple[int, int],
-        p: float = 1.0,
-    ):
+    def __init__(self, count_range: Tuple[int, int], radius_range: Tuple[int, int], p: float = 1.0):
         super().__init__(p)
         self.count_range = count_range
         self.radius_range = radius_range
@@ -108,12 +82,7 @@ class CircleDistractors(Transform):
             r = random.randint(*self.radius_range)
             x, y = random.randint(-r, img_w + r), random.randint(-r, img_h + r)
             bbox = [x - r, y - r, x + r, y + r]
-            col = (
-                random.randint(0, 255),
-                random.randint(0, 255),
-                random.randint(0, 255),
-                random.randint(80, 160),
-            )
+            col = (random.randint(0, 255), random.randint(0, 255), random.randint(0, 255), random.randint(80, 160),)
             d.ellipse(bbox, fill=col)
         img_rgba.alpha_composite(overlay)
         return img_rgba
@@ -122,16 +91,7 @@ class CircleDistractors(Transform):
 class SymbolDistractors(Transform):
     """Draw random symbol distractors on the image."""
 
-    def __init__(
-        self,
-        count_range: Tuple[int, int],
-        font_pool: List[str],
-        chars: List[str],
-        rot_deg: float,
-        shear_max: float,
-        alpha_range: Tuple[int, int] = (160, 255),
-        p: float = 1.0,
-    ):
+    def __init__(self, count_range: Tuple[int, int], font_pool: List[str], chars: List[str], rot_deg: float, shear_max: float, alpha_range: Tuple[int, int] = (160, 255), p: float = 1.0):
         super().__init__(p)
         self.count_range = count_range
         self.font_pool = font_pool
@@ -146,14 +106,7 @@ class SymbolDistractors(Transform):
         chars = random.choices(self.chars, k=count)
 
         for char in chars:
-            glyph, _ = render_glyph(
-                char,
-                img_h,
-                rot_deg=self.rot_deg,
-                shear_max=self.shear_max,
-                font_pool=self.font_pool,
-                alpha=random.randint(*self.alpha_range),
-            )
+            glyph, _ = render_glyph(char, img_h, rot_deg=self.rot_deg, shear_max=self.shear_max, font_pool=self.font_pool, alpha=random.randint(*self.alpha_range))
             gw, gh = glyph.size
             x = random.randint(-gw // 2, img_w - 1)
             y = random.randint(-gh // 2, img_h - 1)

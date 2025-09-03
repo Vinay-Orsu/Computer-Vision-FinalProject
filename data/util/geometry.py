@@ -1,8 +1,10 @@
 """Geometry helpers for glyph rendering and annotation math."""
 
 from __future__ import annotations
-from typing import Iterable
+
 import math
+from typing import Iterable
+
 import numpy as np
 
 
@@ -12,14 +14,11 @@ def rect_corners(w: int, h: int) -> np.ndarray:
 
 
 def rotate_points(
-    points: np.ndarray, angle_deg: float, center: Iterable[float]
+        points: np.ndarray, angle_deg: float, center: Iterable[float],
 ) -> np.ndarray:
     """Rotate 2D points by angle (degrees) around center."""
     th = math.radians(angle_deg)
-    rot = np.array(
-        [[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]],
-        dtype=np.float32,
-    )
+    rot = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]],dtype=np.float32)
     return (points - center) @ rot.T + center
 
 

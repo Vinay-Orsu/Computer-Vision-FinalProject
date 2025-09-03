@@ -28,9 +28,7 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
         raise ValueError(f"Failed to parse JSON at {labels_file}: {e}") from e
 
     if not isinstance(data, list):
-        raise ValueError(
-            "labels.json is expected to be a JSON array of entries."
-        )
+        raise ValueError("labels.json is expected to be a JSON array of entries.")
     if len(data) == 0:
         raise ValueError("labels.json appears to be empty.")
     return data

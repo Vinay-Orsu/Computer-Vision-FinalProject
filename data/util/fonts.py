@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from functools import lru_cache
 from typing import List, Tuple
+
 from PIL import Image, ImageDraw, ImageFont
 
 from .geometry import rect_corners, rotate_points, shear_points
@@ -15,9 +16,7 @@ def _load_ttf(path: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(path, size)
 
 
-def try_font(
-    size: int, pool: List[str]
-) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def try_font(size: int, pool: List[str]) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     """Try to load a font from the pool, falling back to default if empty."""
     if not pool:
         return ImageFont.load_default()
@@ -25,17 +24,7 @@ def try_font(
     return _load_ttf(choice, size)
 
 
-def render_glyph(
-    ch: str,
-    canvas_h: int,
-    *,
-    rot_deg: float,
-    shear_max: float,
-    font_pool: List[str],
-    min_size: float = 0.1,
-    max_size: float = 0.7,
-    alpha: int = 255,
-) -> Tuple[Image.Image, List[Tuple[float, float]]]:
+def render_glyph(ch: str, canvas_h: int, *, rot_deg: float, shear_max: float, font_pool: List[str], min_size: float = 0.1, max_size: float = 0.7, alpha: int = 255, ) -> Tuple[Image.Image, List[Tuple[float, float]]]:
     """Render a single glyph with random rotation and shear.
 
     Returns (RGBA glyph image, oriented polygon corners in glyph coordinates).
@@ -56,16 +45,7 @@ def render_glyph(
     dm = ImageDraw.Draw(mask)
     dm.text((pad - x0, pad - y0), ch, fill=255, font=font)
 
-    glyph = Image.new(
-        "RGBA",
-        mask.size,
-        (
-            random.randint(0, 255),
-            random.randint(0, 255),
-            random.randint(0, 255),
-            alpha,
-        ),
-    )
+    glyph = Image.new("RGBA", mask.size, (random.randint(0, 255), random.randint(0, 255), random.randint(0, 255), alpha,), )
     glyph.putalpha(mask)
 
     kx = random.uniform(-shear_max, shear_max)
@@ -82,17 +62,9 @@ def render_glyph(
     corners -= rot_min
     oriented_poly = [(float(x), float(y)) for x, y in corners]
 
-    glyph = glyph.transform(
-        glyph.size,
-        Image.Transform.AFFINE,
-        (1.0, kx, 0.0, 0.0, 1.0, 0.0),
-        resample=Image.Resampling.BICUBIC,
-        fillcolor=(0, 0, 0, 0),
-    ).rotate(
-        angle,
-        expand=True,
-        resample=Image.Resampling.BICUBIC,
-        fillcolor=(0, 0, 0, 0),
+    glyph = (
+        glyph.transform(glyph.size, Image.Transform.AFFINE, (1.0, kx, 0.0, 0.0, 1.0, 0.0), resample=Image.Resampling.BICUBIC, fillcolor=(0, 0, 0, 0))
+        .rotate(angle, expand=True, resample=Image.Resampling.BICUBIC, fillcolor=(0, 0, 0, 0), )
     )
 
     return glyph, oriented_poly
