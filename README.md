@@ -57,7 +57,7 @@ CKPT_DIR=./checkpoints
 
 ## 4) Generate synthetic data (synth_dataset)
 
-Writes synthetic CAPTCHAsto `SYNTH_ROOT`.
+Writes synthetic CAPTCHAs to `SYNTH_ROOT`.
 
 ```bash
 python data/generator.py
