@@ -54,7 +54,10 @@ W, H = 640, 160
 # Character vocabulary and encoding
 
 ALPHABET = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-L_MIN, L_MAX = 3, 7  # Text length range affects sequence modeling complexity
+
+# Characters per image
+L_MIN, L_MAX = 3, 7
+
 CHAR_TO_CATID = {
     c: (int(c) if c.isdigit() else 10 + (ord(c) - ord("A"))) for c in ALPHABET
 }
@@ -570,7 +573,6 @@ class DatasetGenerator:
 
 # Run dataset generation
 if __name__ == "__main__":
-    # Deterministic seed for reproducible augmentation patterns
     set_seed(545644)
 
     generator = DatasetGenerator(
@@ -580,6 +582,7 @@ if __name__ == "__main__":
         out_w=W,
         out_h=H,
     )
+
     # Generate training and validation splits
     generator.write_split("train", NUM_TRAIN)
     generator.write_split("val", NUM_VAL)
