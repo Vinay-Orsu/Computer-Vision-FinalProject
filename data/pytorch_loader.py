@@ -356,8 +356,24 @@ def captcha_collate_fn(batch):
         "texts": texts, }
 
 
+def collate_images_only(batch):
+    """
+    Collate for unlabeled datasets where each sample is (image_path, image_tensor).
+
+    Returns:
+        image_paths: List[str]
+        images:      torch.Tensor [B, C, H, W]
+    """
+    if len(batch) == 0:
+        return [], torch.empty(0)
+
+    image_paths, images = zip(*batch)  # each sample is (path, image)
+    images = torch.stack(images, dim=0)
+    return list(image_paths), images
+
+
 # helper is used to create a dataLoader with the given dataset and parameters.
-def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool, ):
+def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool, collate_fn=captcha_collate_fn):
     """
     Create a DataLoader with optimized settings for training throughput.
 
@@ -393,7 +409,7 @@ def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shu
     """
     if ds is None or len(ds) == 0:
         return None
-    return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers, collate_fn=captcha_collate_fn, pin_memory=pin_memory)
+    return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers, collate_fn=collate_fn, pin_memory=pin_memory)
 
 
 def _safe_len(ds):
@@ -607,9 +623,9 @@ def load_test_loaders_unlabeled_provided(*, provided_root: str = "./data/cv_data
     p3_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part3")
     p4_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part4")
 
-    dl_p2 = _make_loader(p2_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
-    dl_p3 = _make_loader(p3_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
-    dl_p4 = _make_loader(p4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
+    dl_p2 = _make_loader(p2_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_images_only, )
+    dl_p3 = _make_loader(p3_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_images_only, )
+    dl_p4 = _make_loader(p4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, collate_fn=collate_images_only, )
     # Combined loader for efficient batch processing
     both = None
     ds_list = [ds for ds in (p2_test, p3_test, p4_test) if len(ds) > 0]
