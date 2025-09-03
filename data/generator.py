@@ -229,7 +229,6 @@ class DistractorOnlyComposer:
         # Enforce size consistency to prevent batch tensor shape mismatches
         if img.size != (self.out_w, self.out_h):
             img = img.resize((self.out_w, self.out_h), Image.Resampling.BICUBIC)
-        # RGBA enables proper alpha compositing - 33% memory overhead, but correct blending
         comp = img.convert("RGBA")
         comp = GLYPH_DISTRACTORS(comp)
         out = comp.convert("RGB")
