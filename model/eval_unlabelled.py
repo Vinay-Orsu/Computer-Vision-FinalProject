@@ -41,7 +41,7 @@ def _ensure_dir(p: str | Path) -> Path:
 
 
 def _out_path_for_key(out_dir: Path, key: str) -> Path:
-    mapping = {"provided_p2": "predictions_part2.json", "provided_p3": "predictions_part3.json", "provided_p4": "predictions_part4.json", "both_concat": "predictions_provided_all.json", }
+    mapping = {"provided_p2": "predictions_part2.json", "provided_p3": "predictions_part3.json", "provided_p4": "predictions_part4.json"}
     return out_dir / mapping.get(key, f"predictions_{key}.json")
 
 
