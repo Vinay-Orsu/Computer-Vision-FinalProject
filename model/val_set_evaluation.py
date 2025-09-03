@@ -35,10 +35,7 @@ class EvalConfig:
     # model_step472500: # ctc_loss : 0.5400 # exact_match_acc : 61.78% # ler : 0.105
     # model_step405000: # ctc_loss : 0.5445 # exact_match_acc : 60.41% # ler : 0.109
 
-    ckpt: str = str(
-        Path(os.getenv("CHECKPOINT_ROOT", "../checkpoints"))
-        / "model_step410625.pt"
-    )
+    ckpt: str = str(Path(os.getenv("CHECKPOINT_ROOT", "../checkpoints")) / "model_step410625.pt")
 
     # reporting
     top_k_mistakes: int = 0
@@ -52,9 +49,7 @@ def _load_checkpoint(path: str, model: nn.Module, device: torch.device) -> None:
     if isinstance(state, dict):
         keys = list(state.keys())
         if any(k.startswith("_orig_mod.") for k in keys):
-            state = {
-                k.replace("_orig_mod.", "", 1): v for k, v in state.items()
-            }
+            state = {k.replace("_orig_mod.", "", 1): v for k, v in state.items()}
         if any(k.startswith("module.") for k in state.keys()):
             state = {k.replace("module.", "", 1): v for k, v in state.items()}
 
@@ -72,20 +67,10 @@ def evaluate(cfg: EvalConfig):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # Load validation data
-    val_loaders = load_val_loaders(
-        provided_root=cfg.provided_root,
-        synth_root=cfg.synth_root,
-        batch_size=cfg.batch_size,
-        num_workers=cfg.num_workers,
-        pin_memory=cfg.pin_memory,
-    )
-    val_loader = val_loaders.get("both_concat") or next(
-        iter(val_loaders.values()), None
-    )
+    val_loaders = load_val_loaders(provided_root=cfg.provided_root, synth_root=cfg.synth_root, batch_size=cfg.batch_size, num_workers=cfg.num_workers, pin_memory=cfg.pin_memory, )
+    val_loader = val_loaders.get("both_concat") or next(iter(val_loaders.values()), None)
     if val_loader is None:
-        raise RuntimeError(
-            "No validation loader available. Check provided_root and synth_root."
-        )
+        raise RuntimeError("No validation loader available. Check provided_root and synth_root.")
 
     # Load model
     model: MainModel = MainModel().to(device).eval()
@@ -94,9 +79,7 @@ def evaluate(cfg: EvalConfig):
         raise FileNotFoundError(f"Checkpoint not found: {cfg.ckpt}")
     _load_checkpoint(cfg.ckpt, model, device)
 
-    model = torch.compile(
-        model, mode="max-autotune", fullgraph=True, dynamic=False
-    )
+    model = torch.compile(model, mode="max-autotune", fullgraph=True, dynamic=False)
 
     # accumulators
     total_items = 0
@@ -113,26 +96,16 @@ def evaluate(cfg: EvalConfig):
         for batch in pbar:
             # Move data to device and prepare for inference
             paths = batch["paths"]
-            images = batch["images"].to(
-                device, memory_format=torch.channels_last, non_blocking=True
-            )
+            images = batch["images"].to(device, memory_format=torch.channels_last, non_blocking=True)
             targets = batch["targets"].to(device, non_blocking=True)
-            target_lengths = batch["target_lengths"].to(
-                device, non_blocking=True
-            )
+            target_lengths = batch["target_lengths"].to(device, non_blocking=True)
             texts: Tuple[str, ...] = batch["texts"]
 
             # Forward pass
             with torch.amp.autocast(device_type=device.type):
-                logits, input_lengths = model.logits_and_lengths(
-                    images
-                )  # [N, T, V]
-                log_probs = logits.log_softmax(dim=-1).permute(
-                    1, 0, 2
-                )  # [T, N, V]
-                loss = model.ctc_loss(
-                    log_probs, targets, input_lengths, target_lengths
-                )
+                logits, input_lengths = model.logits_and_lengths(images)  # [N, T, V]
+                log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # [T, N, V]
+                loss = model.ctc_loss(log_probs, targets, input_lengths, target_lengths)
 
             # Decode predictions
             preds = model.greedy_decode_to_str(logits, input_lengths)
@@ -143,22 +116,12 @@ def evaluate(cfg: EvalConfig):
 
             # Update metrics
             exact_matches += sum(p == t for p, t in zip(preds, texts))
-            lers = [
-                Levenshtein.distance(text, pred) / len(text)
-                for text, pred in zip(texts, preds)
-            ]
+            lers = [Levenshtein.distance(text, pred) / len(text) for text, pred in zip(texts, preds)]
             sum_ler_terms += sum(lers)
 
             if cfg.top_k_mistakes > 0:
                 for ler, path, pred, text in zip(lers, paths, preds, texts):
-                    ler_topk.add(
-                        (
-                            ler,
-                            str(path),
-                            pred,
-                            text,
-                        )
-                    )
+                    ler_topk.add((ler, str(path), pred, text,))
 
     # Calculate metrics
     avg_loss = total_loss / total_items
@@ -176,9 +139,7 @@ def evaluate(cfg: EvalConfig):
 
     print("\n==== Top-{} Highest LER Samples ====".format(len(ler_topk)))
 
-    for rank, (s_ler, path, pred, text) in enumerate(
-        ler_topk.get_topk(), start=1
-    ):
+    for rank, (s_ler, path, pred, text) in enumerate(ler_topk.get_topk(), start=1):
         print(f"[{rank:02d}] {path}")
         print(f"     LER: ({s_ler:.3f})")
         print(f"     pred  : {pred}")
