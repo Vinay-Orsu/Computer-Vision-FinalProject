@@ -1,13 +1,14 @@
 """Sinusoidal positional encoding for Transformer-style sequence models."""
 
 import math
+
 import torch
 
-# Mostly taken from https://github.com/wzlxjtu/PositionalEncoding2D/blob/master/positionalembedding2d.py
+
 class SinusoidalPositionalEncoding(torch.nn.Module):
     """
-    Implements sinusoidal positional encoding as described in the
-    "Attention is All You Need" (Vaswani et al.) paper.
+    Implements sinusoidal positional encoding.
+    Mostly taken from https://github.com/wzlxjtu/PositionalEncoding2D/blob/master/positionalembedding2d.py
     
     Args:
         d_model (int): The dimensionality of the model (embedding size).
@@ -28,8 +29,8 @@ class SinusoidalPositionalEncoding(torch.nn.Module):
         div_term = torch.exp(torch.arange(0, d_model, 2, dtype=torch.float32) * (-math.log(10000.0) / d_model))
 
         # Apply sine to even indices (0, 2, 4, ...) and cosine to odd indices (1, 3, 5, ...)
-        pe[:, 0::2] = torch.sin(position * div_term) # Even dimensions
-        pe[:, 1::2] = torch.cos(position * div_term) # Odd dimensions
+        pe[:, 0::2] = torch.sin(position * div_term)  # Even dimensions
+        pe[:, 1::2] = torch.cos(position * div_term)  # Odd dimensions
 
         # Add batch dimension so pe has shape (1, max_len, d_model)
         pe = pe.unsqueeze(0)
