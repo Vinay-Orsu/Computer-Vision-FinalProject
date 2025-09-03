@@ -7,6 +7,7 @@ end-to-end text recognition.
 
 from __future__ import annotations
 
+from operator import index
 from typing import List, Optional, Tuple
 
 import torch
@@ -217,7 +218,7 @@ class MainModel(nn.Module):
         for i in range(N):
             idx = probs[i].masked_select(keep_mask[i]).tolist()
             # Guard against out-of-range indices just in case
-            s = "".join(vocab[j] for j in idx if 0 <= j < V)
+            s = "".join(self._idx_to_char(i) for i in idx)
             out.append(s)
 
         return out
