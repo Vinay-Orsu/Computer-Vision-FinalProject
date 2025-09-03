@@ -22,58 +22,26 @@ from data.util import images_dir, labels_path, load_labels, resolve_image_path
 
 # Dataset for labeled splits only.
 class CAPTCHADatasetLabeled(Dataset):
-    """
+   """
     Dataset handler for labeled CAPTCHA training and validation data.
-
-    Critical memory and performance optimizations:
-
-    Character encoding strategy: Pre-computing char_to_idx mapping eliminates
-    repeated dictionary lookups during training. Each __getitem__ call would
-    otherwise perform 36 character comparisons per text, creating 10-15%
-    overhead on character-heavy datasets.
-
-    Lazy image loading: Images loaded on-demand during __getitem__ rather than
-    preloading, saves massive memory (160k images * 0.5MB = 80GB RAM requirement).
-    Preloading would exceed most system memory, but on-demand loading creates
-    I/O bottlenecks during training without proper num_workers configuration.
-
-    Path resolution caching: resolve_image_path called during initialization
-    prevents file system lookups during training. Without caching, each
-    __getitem__ performs file existence checks, adding 2-3ms per sample
-    and making training I/O bound.
-
-    Label validation consequences: A Missing labels file causes immediate failure
-    rather than silent corruption. Early failure is preferred - training with
-    mismatched labels corrupts model weights in ways that are extremely
-    difficult to debug post-training.
+    
+    Key optimizations:
+    - Pre-computed character encoding eliminates repeated dictionary lookups during training
+    - Lazy image loading reduces the memory footprint compared to preloading all images
+    - Path resolution during initialization prevents file system operations during training
+    - Early label validation catches missing files before expensive model initialization
     """
 
     def __init__(self, root: str, part: str, split: str, vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", ):
         """
-        Initialize labeled dataset with vocabulary encoding and path validation.
-
-        Critical failure modes and optimizations:
-
-        Vocabulary ordering: Fixed vocabulary string ensures consistent character
-        indices across training/evaluation. Different orderings corrupt model
-        predictions - character 'A' as index 10 in training but index 11 in
-        evaluation causes systematic prediction errors.
-
-        Path existence validation: Early validation prevents training crashes
-        after expensive model initialization. Without validation, missing files
-        cause crashes hours into training with cryptic file system errors.
-
-        Memory vs I/O tradeoff: Storing paths rather than images trades memory
-        for I/O latency. 160k paths use ~20MB RAM vs 80GB for preloaded images.
-        Fast storage (NVMe) favors path storage, slow storage (network drives)
-        may favor preloading despite memory cost.
-
+        Initialize the labeled dataset with vocabulary encoding and path validation.
+        
         Args:
             root: Dataset root directory path
             part: Dataset part identifier (part2, part4, etc.)
             split: Data split name (train, val, test)
-            vocabulary: Character vocabulary for encoding consistency
-
+            vocabulary: Character vocabulary for consistent encoding
+            
         Raises:
             FileNotFoundError: If the labels file doesn't exist
             ValueError: If vocabulary contains duplicates
@@ -135,44 +103,26 @@ class CAPTCHADatasetLabeled(Dataset):
 
     def __getitem__(self, idx: int) -> Tuple[Path, torch.Tensor, List[int], str]:
         """
-        Load and return an image tensor with encoded labels for training.
-
-        Critical image loading and tensor format decisions:
-
-        bounds checking: Explicit bounds checking prevents silent corruption
-        from negative or oversized indices. PyTorch's default behavior wraps
-        negative indices, potentially masking indexing bugs that corrupt
-        training data sampling.
-
-        torchvision.io.decode_image benefits: 3-5x faster than PIL.Image.open
-        for JPEG images due to optimized libjpeg-turbo backend. Directly
-        produces torch tensors, avoiding numpy conversion overhead. Critical
-        for I/O-bound training scenarios.
-
-        RGB mode enforcement: Ensures consistent 3-channel output regardless
-        of source image format. Without mode specification, grayscale images
-        load as 1-channel tensors, causing batch collation failures with
-        tensor shape mismatches.
-
-        Memory layout: Returns tensors in default PyTorch format [C, H, W].
-        The collation function handles any necessary permutations. Early
-        permutation would waste computation on filtered samples.
-
+        Load and return image tensor with encoded labels for training.
+        
+        Uses torchvision.io.decode_image for efficient JPEG loading with direct tensor output.
+        RGB mode enforcement ensures consistent 3-channel output regardless of source format.
+        
         Args:
             idx: Sample index in dataset
-
+            
         Returns:
-            Tuple of (image_tensor, encoded_text, raw_text)
-
+            Tuple of (image_path, image_tensor, encoded_text, raw_text)
+            
         Raises:
             IndexError: If index exceeds dataset bounds
-            RuntimeError: If image loading fails (corrupted file, missing file)
+            RuntimeError: If image loading fails
         """
+        
         if idx >= len(self):
             raise IndexError(f"Index {idx} out of range (size {len(self)})")
 
         image_path, encoded, text = self.samples[idx]
-        # torchvision.io 3-5x faster than PIL for JPEG, direct tensor output
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
         return image_path, img, encoded, text
 
@@ -181,54 +131,24 @@ class CAPTCHADatasetLabeled(Dataset):
 class CAPTCHADatasetUnlabelled(Dataset):
     """
     Dataset handler for unlabeled test images requiring prediction only.
-
-    Unlabeled dataset design decisions and failure modes:
-
-    Extension validation: Multiple image formats supported to handle diverse
-    test datasets. Case-insensitive matching prevents filename convention
-    issues. Missing formats would silently skip valid images, reducing
-    test coverage and potentially biasing evaluation results.
-
-    Label file conflict detection: Explicit check prevents accidental use
-    of labeled data as unlabeled. Using labeled data as unlabeled corrupts
-    evaluation by mixing the training distribution into the test set, invalidating
-    generalization measurements.
-
-    Directory validation: Graceful handling of missing directories prevents
-    crashes during initialization but prints warnings for debugging. Silent
-    failure would mask configuration errors, making deployment debugging
-    extremely difficult.
-
-    Deterministic sorting: Consistent filename ordering ensures reproducible
-    predictions across runs. Without sorting, filesystem ordering varies
-    between systems, making evaluation results non-reproducible and breaking
-    submission validation systems.
+    
+    Key design decisions:
+    - Multiple image formats supported for comprehensive test coverage
+    - Label file conflict detection prevents accidental mixing of labeled/unlabeled data
+    - Graceful handling of missing directories with warnings for debugging
+    - Deterministic filename sorting ensures reproducible predictions across runs
     """
-
     IMG_EXTS = {".png", ".jpg", ".jpeg"}
 
     def __init__(self, root: str, part: str, ):
+        
         """
-        Initialize unlabeled dataset with file discovery and validation.
-
-        Critical initialization decisions:
-
-        Fixed split name: All unlabeled data assumes "test" split for
-        consistency. Mixed split handling would complicate path resolution
-        and potentially mix training/validation data into test evaluation.
-
-        Label conflict detection: Prevents accidental use of labeled test
-        data as unlabeled, which would bias evaluation results by including
-        training distribution information in test predictions.
-
-        File discovery strategy: Iterdir() with extension filtering is more
-        efficient than glob patterns for flat directory structures. Recursive
-        search would be slower, but could discover nested organization patterns.
-
+        Initialize the unlabeled dataset with file discovery and validation.
+        
         Args:
             root: Dataset root directory
             part: Dataset part identifier
-
+            
         Raises:
             FileExistsError: If the labels file exists (should be unlabeled)
         """
@@ -260,16 +180,15 @@ class CAPTCHADatasetUnlabelled(Dataset):
     def __getitem__(self, idx: int) -> Tuple[Path, torch.Tensor]:
         """
         Load image tensor for prediction without labels.
-
-        Simplified loading for inference-only use case. No label processing
-        overhead since unlabeled data only needs image tensors for model
-        forward passes. Same image loading optimizations as the  labeled dataset.
-
+        
+        Simplified loading for inference-only use case with the same image loading
+        optimizations as a labeled dataset.
+        
         Args:
             idx: Sample index
-
+            
         Returns:
-            Image tensor in RGB format
+            Tuple of (image_path, image_tensor)
         """
         image_path = self.samples[idx]
         img = torchvision.io.decode_image(image_path, mode=ImageReadMode.RGB)
@@ -284,41 +203,21 @@ def _preprocess_image_collate(images: List[torch.Tensor]) -> torch.Tensor:
 def collate_labelled(batch):
     """
     Collate variable-length sequences into batched tensors for CTC training.
-
-    Critical collation decisions and CTC requirements:
-
-    Tensor normalization strategy: Handles mixed tensor formats from different
-    data sources. Some images may be uint8 [0,255], others float32 [0,1].
-    Without normalization, batch statistics become meaningless and gradients
-    explode due to scale mismatches.
-
-    Channel ordering detection: HWC vs CHW format detection prevents silent
-    corruption. Incorrect channel ordering causes conv2d operations to process
-    height/width as channels, completely corrupting feature extraction and
-    making training unstable.
-
-    Target flattening for CTC: CTC loss expects concatenated targets, not
-    nested sequences. Proper flattening with length tracking enables correct
-    loss computation. Incorrect flattening corrupts alignment between
-    predictions and targets, making CTC loss meaningless.
-
-    Input length estimation: CTC requires model output sequence lengths.
-    Width//8 heuristic assumes standard CNN architecture with 3 pooling layers
-    (2^3=8 downsampling). Wrong estimation causes CTC alignment failures and
-    training crashes with "input shorter than target" errors.
-
-    Memory efficiency: In-place tensor operations, where possibl,e minimize
-    memory allocations during training. Each avoided allocation reduces
-    garbage collection overhead and improves training throughput.
-
+    
+    Key processing steps:
+    - Tensor normalization handles mixed formats from different data sources
+    - Channel ordering detection prevents silent corruption from HWC vs CHW formats
+    - Target flattening with length tracking enables proper CTC loss computation
+    - Input length estimation assumes a standard CNN downsampling architecture
+    
     Args:
-        batch: List of (image, encoded_text, text) tuples from dataset
-
+        batch: List of (image_path, image, encoded_text, text) tuples from dataset
+        
     Returns:
         Dictionary with batched tensors for CTC training:
         - images: [N, C, H, W] normalized float tensors
         - targets: [sum(target_lengths)] flattened integer targets
-        - target_lengths: [N] sequence lengths per sample
+        - target_lengths: [N] sequence lengths per sample  
         - input_lengths: [N] model output sequence lengths
         - texts: [N] raw text strings for debugging/evaluation
     """
@@ -361,36 +260,24 @@ def collate_unlabelled(batch):
 
 # helper is used to create a dataLoader with the given dataset and parameters.
 def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shuffle: bool, collate_fn=collate_labelled):
+    
     """
     Create a DataLoader with optimized settings for training throughput.
-
-    Critical performance optimizations and failure modes:
-
-    Empty dataset handling: Returns None for empty datasets rather than
-    creating invalid DataLoaders. Empty DataLoaders cause training crashes
-    with cryptic "iteration over empty dataset" errors that are hard to debug
-    in complex training pipelines.
-
-    num_workers optimization: Multiprocessing for I/O parallelization is
-    critical for GPU utilization. Without workers, data loading becomes
-    bottleneck and GPU utilization drops to 20-30%. Optimal worker count
-    is typically 2-4x GPU count, but too many workers cause memory pressure.
-
-    pin_memory benefits: Pinned memory enables async CPU->GPU transfers,
-    reducing data transfer latency by 15-20% on modern GPUs. Without pinning,
-    transfers block training pipeline and waste GPU cycles waiting for data.
-
-    Custom collation requirement: CAPTCHA data needs variable-length sequence
-    handling that the default collation can't provide. Default collation would
-    crash on mixed sequence lengths or pad inefficiently, wasting memory.
-
+    
+    Key optimizations:
+    - Empty dataset handling returns None to prevent crashes
+    - num_workers enables I/O parallelization for better GPU utilization
+    - pin_memory enables async CPU->GPU transfers
+    - Custom collation handles variable-length sequences
+    
     Args:
         ds: Dataset instance to wrap
-        batch_size: Samples per batch - affects memory usage and gradient estimates
+        batch_size: Samples per batch
         num_workers: Worker processes for parallel data loading
-        pin_memory: Enable pinned memory for faster GPU transfers
-        shuffle: Enable data shuffling for training (disable for evaluation)
-
+        pin_memory: Enable pinned memory for GPU transfer optimization
+        shuffle: Enable data shuffling for training
+        collate_fn: Custom collation function for sequence data
+        
     Returns:
         DataLoader instance or None if the dataset is empty
     """
@@ -402,15 +289,12 @@ def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shu
 def _safe_len(ds):
     """
     Compute dataset length with robust error handling for logging.
-
-    Defensive length computation prevents crashes during dataset size reporting.
-    ConcatDataset requires special handling since len() may fail if constituent
-    datasets have initialization errors. Exception handling ensures logging
-    never crashes the training pipeline.
-
+    
+    Handles ConcatDataset and prevents crashes during dataset size reporting.
+    
     Args:
         ds: Dataset or DataLoader instance
-
+        
     Returns:
         Dataset size or 0 if computation fails
     """
@@ -426,41 +310,22 @@ def _safe_len(ds):
 
 # Train loaders are provided from part2 (train) and from synthetic part4 (train)
 def load_train_loaders(*, provided_root: str = "./data/cv_dataset", synth_root: str = "./data/synth_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
+    
     """
     Create training data loaders from the provided and synthetic datasets.
-
-    Training data composition strategy and performance implications:
-
-    Multi-source data mixing: Combines real (part2) and synthetic (part4) data
-    to maximize training diversity. Real data provides authentic distribution,
-    synthetic data provides volume and controlled augmentation. Single-source
-    training would either lack diversity (real-only) or authenticity (synth-only).
-
-    Concatenation vs alternation: ConcatDataset concatenates all samples then
-    shuffles, ensuring uniform sampling across sources. Alternative approaches
-    like alternating batches, would create training instability due to different
-    data statistics between sources.
-
-    Shuffle requirement: Training data must be shuffled to prevent overfitting
-    to data ordering patterns. Fixed ordering causes models to memorize sequences
-    rather than learning generalizable patterns, particularly harmful with
-    synthetic data that may have generation artifacts.
-
-    Individual loader availability: Returns separate loaders for ablation
-    studies and debugging. Allows training on individual data sources to
-    isolate performance contributions and debug source-specific issues.
-
-    Memory vs loading tradeoffs: Large batch sizes improve GPU utilization
-    but require more memory. num_workers parallelizes I/O but uses more CPU/RAM.
-    pin_memory improves transfer speed but reduces available system memory.
-
+    
+    Combines real (part2) and synthetic (part4) data to maximize training diversity.
+    Real data provides authentic distribution, synthetic data provides volume and
+    controlled augmentation. ConcatDataset concatenates all samples and then shuffles
+    for uniform sampling across sources.
+    
     Args:
         provided_root: Path to real/curated training data
         synth_root: Path to synthetic training data
-        batch_size: Training batch size - affects memory usage and gradient quality
-        num_workers: I/O parallelization - should be 2-4x number of GPUs
-        pin_memory: Enable for 15-20% faster GPU transfers
-
+        batch_size: Training batch size
+        num_workers: I/O parallelization worker count
+        pin_memory: Enable pinned memory for GPU transfers
+        
     Returns:
         Dictionary containing individual and combined training loaders
     """
@@ -484,35 +349,18 @@ def load_train_loaders(*, provided_root: str = "./data/cv_dataset", synth_root: 
 def load_val_loaders(*, provided_root: str = "./data/cv_dataset", synth_root: str = "./data/synth_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
     """
     Create validation data loaders for model evaluation and early stopping.
-
-    Validation data handling and evaluation consistency:
-
-    No shuffling requirement: Validation evaluation must be deterministic
-    for consistent monitoring of training progress. Shuffling would cause
-    validation metrics to vary between epochs due to different batch
-    compositions, making early stopping and learning rate scheduling unreliable.
-
-    Same batch size benefits: Using an identical batch size to training ensures
-    consistent memory usage and prevents batch size effects on metrics.
-    Different batch sizes can cause subtle metric variations due to batch
-    normalization statistics.
-
-    Multi-source validation: Separate validation on real vs synthetic data
-    reveals overfitting patterns and data source biases. Combined validation
-    provides an overall performance estimate. Source-specific validation helps
-    diagnose model failures and guide data augmentation strategies.
-
-    Performance vs accuracy tradeoffs: Validation can use larger batch sizes
-    than training for faster evaluation, but must maintain the same preprocessing
-    pipeline to ensure metric validity.
-
+    
+    Validation evaluation must be deterministic for consistent monitoring of training
+    progress. No shuffling ensures reproducible metrics. Separate validation on
+    real vs synthetic data reveals overfitting patterns and data source biases.
+    
     Args:
         provided_root: Path to real validation data
         synth_root: Path to synthetic validation data
-        batch_size: Validation batch size - can be larger than training
-        num_workers: I/O parallelization for faster evaluation
-        pin_memory: Enable for GPU transfer optimization
-
+        batch_size: Validation batch size
+        num_workers: I/O parallelization worker count  
+        pin_memory: Enable pinned memory optimization
+        
     Returns:
         Dictionary containing individual and combined validation loaders
     """
@@ -536,32 +384,22 @@ def load_val_loaders(*, provided_root: str = "./data/cv_dataset", synth_root: st
 def load_test_loaders_labeled(*, synth_root: str = "./data/synth_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
     """
     Create a labeled test data loader for final model evaluation.
-
-    Test data isolation and evaluation validity:
-
-    Synthetic-only testing: Only synthetic data has test labels available.
-    Using the  provided data as a labeled test would leak training distribution
-    into the final evaluation, invalidating generalization claims. Strict
-    separation maintains evaluation integrity.
-
-    No shuffling for reproducibility: Test evaluation must be completely
-    deterministic for reproducible research results and fair model
-    comparison. Any randomness in test evaluation invalidates comparative
-    analysis between different model architectures or hyperparameters.
-
-    Backward compatibility: Maintains dictionary structure with None values
-    for consistency with training/validation loader interfaces. This allows
-    drop-in replacement in evaluation code without conditional logic.
-
+    
+    Only synthetic data has test labels available. Using the provided data as a labeled
+    test would leak training distribution into the final evaluation, invalidating
+    generalization claims. Test evaluation must be completely deterministic for
+    reproducible research results.
+    
     Args:
         synth_root: Path to synthetic test data (only source with labels)
-        batch_size: Test batch size - can be larger for memory efficiency
-        num_workers: I/O parallelization for faster evaluation
-        pin_memory: GPU transfer optimization
-
+        batch_size: Test batch size
+        num_workers: I/O parallelization worker count
+        pin_memory: Enable GPU transfer optimization
+        
     Returns:
         Dictionary with a synthetic test loader and None placeholders
     """
+    
 
     s4_test = CAPTCHADatasetLabeled(root=synth_root, part="part4", split="test")
     dl_s4 = _make_loader(s4_test, batch_size=batch_size, num_workers=num_workers, pin_memory=pin_memory, shuffle=False, )
@@ -575,37 +413,22 @@ def load_test_loaders_labeled(*, synth_root: str = "./data/synth_dataset", batch
 def load_test_loaders_unlabeled_provided(*, provided_root: str = "./data/cv_dataset", batch_size: int = 64, num_workers: int = 0, pin_memory: bool = False, ) -> Dict[str, Optional[DataLoader]]:
     """
     Create unlabeled test loaders for final submission generation.
-
-    Unlabeled test data handling and submission requirements:
-
-    Multi-part coverage: Test data spans parts 2, 3, and 4 with different
-    difficulty levels and visual characteristics. Processing all parts
-    ensures a comprehensive evaluation across the full test distribution.
-    Missing any part would bias results toward specific difficulty levels.
-
-    Concatenation strategy: Combined loader processes all test data in single
-    pass for efficiency. Separate loaders allow part-specific analysis and
-    debugging. Some submission systems require part-specific predictions
-    while others accept combined results.
-
-    Empty part handling: Individual parts may be missing or empty without
-    breaking the pipeline. Robust empty handling prevents crashes during
-    submission generation when some test parts are unavailable.
-
-    Deterministic ordering: Fixed processing order ensures reproducible
-    submissions for competition systems. Random ordering would produce
-    different submissions between runs, potentially violating submission
-    system requirements.
-
+    
+    Test data spans parts 2, 3, and 4 with different difficulty levels and visual
+    characteristics. Processing all parts ensures comprehensive evaluation across
+    the full test distribution. Combined loader processes all test data in single
+    pass for efficiency. Deterministic ordering ensures reproducible submissions.
+    
     Args:
         provided_root: Path to unlabeled test images
-        batch_size: Processing batch size - larger batches improve efficiency
-        num_workers: I/O parallelization for faster processing
-        pin_memory: GPU transfer optimization
-
+        batch_size: Processing batch size  
+        num_workers: I/O parallelization worker count
+        pin_memory: Enable GPU transfer optimization
+        
     Returns:
-        Dictionary with individual part loaders and a combined loader
+        Dictionary with individual part loaders and combined loader
     """
+    
     p2_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part2")
     p3_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part3")
     p4_test = CAPTCHADatasetUnlabelled(root=provided_root, part="part4")
