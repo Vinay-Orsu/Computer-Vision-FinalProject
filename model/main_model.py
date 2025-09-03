@@ -1,13 +1,5 @@
-"""
-Complete CAPTCHA recognition model with CTC-based sequence learning and fixed input processing.
-
-This module integrates CNN feature extraction with transformer-based sequence modeling for
-end-to-end text recognition.
-"""
-
 from __future__ import annotations
 
-from operator import index
 from typing import List, Optional, Tuple
 
 import torch
@@ -19,59 +11,31 @@ from model.modules.encoder_head import EncoderHead
 
 
 class MainModel(nn.Module):
-    """OCR model with fixed 640×160 input and CTC sequence learning.
-    
-    Fixed input size: Eliminates variable padding overhead and enables 
-    static memory allocation. Without fixed sizes, batch processing requires
-    padding to the largest image. Dynamic shapes prevent efficient GPU 
-    kernel utilization.
-    
-    Pipeline architecture rationale: Backbone to transformer to classifier sequence
-    separates spatial feature extraction from sequential modeling.
-    Current architecture provides an optimal accuracy-speed trade-off for text recognition tasks.
-    
-    CTC loss selection: Eliminates the need for character-level alignment supervision.
-    Without CTC, the positioning of characters needs to be detected manually.
-    CTC enables training on image-text pairs only.
-    
-    Vocabulary encoding strategy: Matches the actual dataset characters.
-    Blank token placed at vocabulary end following CTC conventions.
-    
-    Transformer configuration trade-offs: Balances context modeling with computational cost.
-    Configuration chosen based on previous work for CAPTCHA competitions.
-    
-    Memory: Fixed input size eliminates variable padding overhead and enables static memory allocation.
-    Without fixed sizes, batch processing requires padding to the largest image.
-    Backbone reduces spatial dimensions while expanding channel count.
-    Transformer processing adds memory overhead for attention computation.
-    Memory usage scales with batch size.
+    """
+    This is our main model, combining the Backbone and the Encoder, while also providing
+    CTC loss and decoding functionality.
+
+    This model assumes a fixed input size of the images as specified in the dataset to
+    speed up computation.
+
+    We chose the CTC loss as our loss function to allow easy matching of letters even
+    when they are overlapping or distributed unevenly across the image.
+    For this, our vocabulary is expanded by a blank token, which is used by the encoder to
+    avoid collapsing two consecutive instances of the same character as well as indicate that
+    no input was detected for this time window.
     """
 
-    def __init__(
-            self,
-            vocabulary: Optional[List[str]] = None,
-            blank_index: Optional[int] = None,
-    ) -> None:
+    def __init__(self, vocabulary: Optional[List[str]] = None, blank_index: Optional[int] = None, ) -> None:
 
         """
         Initialize OCR pipeline with CTC-optimized configuration.
 
-        Parameter selection rationale:
         - Vocabulary defaults to alphanumeric characters matching dataset content
-        - Blank token placed at vocabulary size following CTC conventions  
-        - Wrong blank index placement corrupts training by conflicting with character indices
-        - Backbone output channels must match the transformer input dimension
-        - zero_infinity=True in CTCLoss prevents crashes from impossible alignments
-        - Empty vocabulary causes training failures during loss computation
+        - Blank token placed at the end of the vocabulary by default
 
         Args:
-        
-        vocabulary: Character set for recognition
-        blank_index: CTC blank token position
-    
-        Raises:
-        
-        ValueError: If the vocabulary is empty or blank_index conflicts
+            vocabulary: Character set for recognition
+            blank_index: CTC blank token position
         """
         super().__init__()
 
@@ -82,50 +46,33 @@ class MainModel(nn.Module):
         self.vocabulary: List[str] = vocabulary
         self.vocab_size: int = len(vocabulary)
 
-        # CTC blank token placed after vocabulary to avoid character conflicts
+        # CTC blank token placed after vocabulary
         self.blank_index: int = self.vocab_size if blank_index is None else int(blank_index)
 
         # CNN backbone for spatial feature extraction with 8x downsampling 
         self.backbone = Backbone(in_ch=3)  # RGB input channels
 
         # Transformer encoder for sequence modeling with dimension matching
-        self.head = EncoderHead(
-            d_model=512,  # Must match backbone output channels
-            vocab_size=self.vocab_size + 1,  # +1 for CTC blank token
-            num_layers=2,  # Optimal for CAPTCHA sequence length
-            nhead=4,  # Multi-head attention for parallel processing
-            d_ff=1024,  # 2x expansion in feed-forward layers
-        )
+        self.head = EncoderHead(d_model=512,  # Must match backbone output channels
+                                vocab_size=self.vocab_size + 1,  # +1 for CTC blank token
+                                num_layers=2, nhead=4, d_ff=1024, )
 
         # CTC loss with robust configuration for production training
         self.ctc_loss = CTCLoss(blank=self.blank_index)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
-        Execute a complete recognition pipeline from images to character logits.
+        Forward pass through the model.
 
         Args:
             x (torch.Tensor): Input images with shape [batch, 3, 160, 640]
     
         Returns:
             torch.Tensor: Character logits with shape [batch, sequence_length, vocab_size+1]
-    
-        Raises:
-            RuntimeError: If input shape doesn't match expected dimensions
-    
-        Process:
-            - Backbone extracts spatial features with dimension reduction
-            - Head collapses height and applies transformer sequence modeling  
-            - Output provides per-timestep character predictions for CTC loss
-            - Sequence length determined by backbone spatial downsampling
-            - Final dimension includes vocabulary characters plus CTC blank token
         """
 
-        # Extract hierarchical spatial features with 8x downsampling
-        feats = self.backbone(x)  # (B, C, H', W')
-
-        # Transform to sequence predictions via height-collapsed transformer
-        logits = self.head(feats, key_padding_mask=None)  # (B, T, C)
+        feats = self.backbone(x)
+        logits = self.head(feats, key_padding_mask=None)
         return logits
 
     def logits_and_lengths(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -133,17 +80,9 @@ class MainModel(nn.Module):
         Compute predictions and uniform sequence lengths for CTC loss calculation.
 
         Length computation:
-        - Fixed input size produces consistent sequence length after backbone processing
-        - Uniform lengths eliminate the need for padding mask management  
-        - Sequence length determined by backbone spatial downsampling factor
-
-        Device and dtype requirements:
-        - Length tensor created on the same device as the input to prevent device mismatch errors
-        - Uses long integer dtype as required by CTC loss implementation
-
-        CTC semantics:
-        - Returned lengths represent model output sequence length, not target text length
-        - CTC aligns variable target sequences to fixed model outputs using blank tokens
+            - Fixed input size produces consistent sequence length after backbone processing
+            - Uniform lengths eliminate the need for padding mask management
+            - Sequence length determined by Backbone spatial downsampling factor
 
         Args:
             x: Input tensor with expected shape (batch, channels, height, width)
@@ -158,13 +97,13 @@ class MainModel(nn.Module):
 
         # Extract features and determine sequence length from width dimension
         feats = self.backbone(x)  # (B, C, H', W')
-        B, _C, _Hp, Wp = feats.shape  # Extract dimensions
 
         # Generate character predictions from spatial features
         logits = self.head(feats, key_padding_mask=None)  # (B, T=Wp, C)
 
-        # Create a uniform length tensor for CTC loss - all sequences have width Wp
-        lengths = torch.full((B,), Wp, dtype=torch.long, device=x.device)
+        # Create a uniform length tensor for CTC loss as all sequences have width Wp
+        b, _, _, w_downscaled = feats.shape  # Extract dimensions (B, C, H', W')
+        lengths = torch.full((b,), w_downscaled, dtype=torch.long, device=x.device)
         return logits, lengths
 
     def ctc_step(self, batch):
@@ -181,18 +120,23 @@ class MainModel(nn.Module):
         # Convert logits to log-probabilities required by CTC loss
         # Permute to [sequence, batch, classes] format expected by PyTorch CTC
         log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2).contiguous()
-        # Compute CTC loss with alignment over all possible paths
         return self.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
 
     @torch.no_grad()
     def greedy_decode_to_str(self, logits: torch.Tensor, input_lengths: torch.Tensor) -> List[str]:
         """
         Greedy CTC-style decode:
-          1) argmax over vocab per timestep
-          2) mask out padding using input_lengths
-          3) drop blanks
-          4) collapse consecutive repeats
-        Returns a list of length-N decoded strings.
+            1) argmax over vocabulary per timestep
+            2) mask out padding using input_lengths
+            3) drop blanks
+            4) collapse consecutive repeats
+
+        Args:
+            logits: Character predictions tensor
+            input_lengths: Uniform sequence lengths tensor
+
+        Returns:
+            A list of length-N decoded strings.
         """
         # Shapes and device
         probs = logits.argmax(dim=-1)
@@ -222,6 +166,9 @@ class MainModel(nn.Module):
     def _idx_to_char(self, idx: int) -> str:
         """
         Maps an index to the respective character of the vocabulary.
+
+        Args:
+            idx: Index of character
 
         Returns:
             str: Character corresponding to the given index.
