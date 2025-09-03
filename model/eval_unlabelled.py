@@ -48,7 +48,7 @@ class EvalCfg:
     max_items: Optional[int] = None
 
     # paths
-    ckpt_path: str = str(Path(os.getenv("CHECKPOINT_ROOT", "../checkpoints")) / "model_step472500.pt")
+    ckpt_path: str = str(Path(os.getenv("CKPT_DIR", "./checkpoints")) / "model_step472500.pt")
     out_dir: str = "../exports"
 
 
