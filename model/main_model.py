@@ -2,13 +2,11 @@
 Complete CAPTCHA recognition model with CTC-based sequence learning and fixed input processing.
 
 This module integrates CNN feature extraction with transformer-based sequence modeling for
-end-to-end text recognition. Critical architectural decisions handle the spatial-to-sequential
-transformation, CTC alignment requirements, and computational efficiency constraints typical
-in production OCR systems.
+end-to-end text recognition.
 """
 
-
 from __future__ import annotations
+
 from typing import List, Optional, Tuple
 
 import torch
@@ -21,47 +19,36 @@ from model.modules.encoder_head import EncoderHead
 class MainModel(nn.Module):
     """OCR model with fixed 640×160 input and CTC sequence learning.
     
-    Critical architectural decisions and their quantified consequences:
-    
     Fixed input size: Eliminates variable padding overhead and enables 
     static memory allocation. Without fixed sizes, batch processing requires
     padding to the largest image. Dynamic shapes prevent efficient GPU 
     kernel utilization.
     
-    Pipeline architecture rationale: Backbone → transformer → classifier sequence
-    separates spatial feature extraction from sequential modeling. Alternative end-to-end
-    approaches (CNN-RNN, pure transformer) either lose spatial inductive biases or
-    require quadratic computation scaling. Current architecture provides an  optimal
-    accuracy-speed trade-off for text recognition tasks.
+    Pipeline architecture rationale: Backbone to transformer to classifier sequence
+    separates spatial feature extraction from sequential modeling.
+    Current architecture provides an optimal accuracy-speed trade-off for text recognition tasks.
     
-    CTC loss selection: Eliminates the need for character-level alignment 
-    supervision. Without CTC, training requires expensive character 
-    bounding box annotations. CTC enables training on image-text pairs only.
+    CTC loss selection: Eliminates the need for character-level alignment supervision.
+    Without CTC, the positioning of characters needs to be detected manually.
+    CTC enables training on image-text pairs only.
     
     Vocabulary encoding strategy: Matches the actual dataset characters.
-    Blank token placed at vocabulary end following CTC conventions - 
-    Wrong placement breaks the gradient flow to the CTC loss.
+    Blank token placed at vocabulary end following CTC conventions.
     
-    Transformer configuration trade-offs: Balances context modeling with 
-    computational cost. Configuration chosen based on standard 
-    practices for sequence modeling tasks.
+    Transformer configuration trade-offs: Balances context modeling with computational cost.
+    Configuration chosen based on previous work for CAPTCHA competitions.
     
-    Memory footprint analysis: Fixed input size eliminates variable padding overhead and enables
-    static memory allocation. Without fixed sizes, batch processing requires
-    padding to the largest image. Backbone reduces spatial dimensions while
-    expanding channel count. Transformer processing adds memory overhead
-    for attention computation. Memory usage scales with batch size.
-
-    
-    Zero_infinity CTC parameter: Prevents training crashes when target 
-    sequences exceed input sequence length. Without this, impossible 
-    alignments produce infinite loss, causing NaN gradients.
+    Memory: Fixed input size eliminates variable padding overhead and enables static memory allocation.
+    Without fixed sizes, batch processing requires padding to the largest image.
+    Backbone reduces spatial dimensions while expanding channel count.
+    Transformer processing adds memory overhead for attention computation.
+    Memory usage scales with batch size.
     """
 
     def __init__(
-        self,
-        vocabulary: Optional[List[str]] = None,
-        blank_index: Optional[int] = None,
+            self,
+            vocabulary: Optional[List[str]] = None,
+            blank_index: Optional[int] = None,
     ) -> None:
 
         """
@@ -92,27 +79,25 @@ class MainModel(nn.Module):
 
         self.vocabulary: List[str] = vocabulary
         self.vocab_size: int = len(vocabulary)
-        
+
         # CTC blank token placed after vocabulary to avoid character conflicts
         self.blank_index: int = self.vocab_size if blank_index is None else int(blank_index)
 
         # CNN backbone for spatial feature extraction with 8x downsampling 
-        self.backbone = Backbone(in_ch=3) #RGB input channels
+        self.backbone = Backbone(in_ch=3)  # RGB input channels
 
         # Transformer encoder for sequence modeling with dimension matching
         self.head = EncoderHead(
-            d_model=512,                        # Must match backbone output channels
-            vocab_size=self.vocab_size + 1,     # +1 for CTC blank token
-            num_layers=2,                       # Optimal for CAPTCHA sequence length
-            nhead=4,                            # Multi-head attention for parallel processing
-            d_ff=1024,                          # 2x expansion in feed-forward layers
+            d_model=512,  # Must match backbone output channels
+            vocab_size=self.vocab_size + 1,  # +1 for CTC blank token
+            num_layers=2,  # Optimal for CAPTCHA sequence length
+            nhead=4,  # Multi-head attention for parallel processing
+            d_ff=1024,  # 2x expansion in feed-forward layers
         )
 
         # CTC loss with robust configuration for production training
-        self.ctc_loss = nn.CTCLoss(blank=self.blank_index, zero_infinity=True) # Blank token position 
-        
+        self.ctc_loss = nn.CTCLoss(blank=self.blank_index, zero_infinity=True)  # Blank token position
 
-    
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
         Execute a complete recognition pipeline from images to character logits.
@@ -170,8 +155,8 @@ class MainModel(nn.Module):
         """
 
         # Extract features and determine sequence length from width dimension
-        feats = self.backbone(x)            # (B, C, H', W')
-        B, _C, _Hp, Wp = feats.shape        # Extract dimensions
+        feats = self.backbone(x)  # (B, C, H', W')
+        B, _C, _Hp, Wp = feats.shape  # Extract dimensions
 
         # Generate character predictions from spatial features
         logits = self.head(feats, key_padding_mask=None)  # (B, T=Wp, C)
@@ -181,7 +166,6 @@ class MainModel(nn.Module):
         return logits, lengths
 
     def ctc_step(self, batch):
-        
         # Handle flexible batch formats from different data loaders
         if len(batch) == 3:
             x, targets, target_lengths = batch
@@ -198,30 +182,50 @@ class MainModel(nn.Module):
         # Compute CTC loss with alignment over all possible paths
         return self.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
 
+    @torch.no_grad()
+    def greedy_decode_to_str(self, logits: torch.Tensor, input_lengths: torch.Tensor) -> List[str]:
+        """
+        Greedy CTC-style decode:
+          1) argmax over vocab per timestep
+          2) mask out padding using input_lengths
+          3) drop blanks
+          4) collapse consecutive repeats
+        Returns a list of length-N decoded strings.
+        """
+        # Shapes and device
+        probs = logits.argmax(dim=-1)
+        N, T = probs.shape
+        dev = probs.device
+
+        # Effective lengths
+        eff_len = input_lengths.to(device=dev, dtype=torch.long).clamp(0, T)
+
+        # Masks
+        time_idx = torch.arange(T, device=dev).unsqueeze(0)  # [1, T]
+        length_mask = time_idx < eff_len.unsqueeze(1)  # [N, T]
+        nonblank = probs != self.blank_index  # [N, T]
+        prev_shifted = torch.nn.functional.pad(probs[:, :-1], (1, 0), value=-1)  # [N, T]
+        changed = probs != prev_shifted  # [N, T]
+        keep_mask = length_mask & nonblank & changed  # [N, T]
+
+        # Map kept indices to characters
+        vocab = self.vocabulary
+        V = len(vocab)
+
+        out: List[str] = []
+        for i in range(N):
+            idx = probs[i].masked_select(keep_mask[i]).tolist()
+            # Guard against out-of-range indices just in case
+            s = "".join(vocab[j] for j in idx if 0 <= j < V)
+            out.append(s)
+
+        return out
+
     def _idx_to_char(self, idx: int) -> str:
         """
-        Performs single CTC training step with flexible batch format support.
-
-        Batch format support:
-        - Handles 3-tuple (images, targets, target_lengths) format
-        - Handles 4-tuple format where the fourth element is ignored
-        - Enables compatibility with different data loader configurations
-
-        CTC requirements:
-        - Targets must be flattened sequences concatenated across batch
-        - Target lengths tensor indicates per-sample sequence boundaries  
-        - Log-softmax applied to logits for numerical stability
-        - Tensor permuted to (sequence, batch, classes) format as required by PyTorch CTCLoss
-        - Contiguous memory layout ensured after permutation
-
-        Args:
-            batch: Training batch tuple in supported format
+        Maps an index to the respective character of the vocabulary.
 
         Returns:
-            torch.Tensor: Scalar CTC loss value
-
-        Raises:
-            RuntimeError: If batch format unsupported or tensor shapes incompatible
-            ValueError: If target sequences invalid for CTC alignment
+            str: Character corresponding to the given index.
         """
         return self.vocabulary[idx] if 0 <= idx < self.vocab_size else ""

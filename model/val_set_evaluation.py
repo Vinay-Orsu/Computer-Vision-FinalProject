@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import time
-from dataclasses import dataclass
-from typing import List, Optional, Tuple, cast
 from contextlib import nullcontext
-
-import torch
-from torch import nn
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Optional, Tuple, cast
 
 import Levenshtein
+import torch
+from torch import nn
 
 from data.pytorch_loader import load_val_loaders
 from model.main_model import MainModel
@@ -59,10 +58,10 @@ def _load_checkpoint(path: str, model: nn.Module) -> None:
 
 
 def ctc_greedy_decode_to_str(
-    logits: torch.Tensor,
-    input_lengths: Optional[torch.Tensor],
-    blank: int,
-    vocab: str,
+        logits: torch.Tensor,
+        input_lengths: Optional[torch.Tensor],
+        blank: int,
+        vocab: str,
 ) -> List[str]:
     """
     Convert model outputs to strings by taking the most likely token
@@ -182,9 +181,7 @@ def evaluate(cfg: EvalConfig):
 
     # AMP context
     if cfg.amp:
-        amp_ctx = torch.amp.autocast(
-            device_type=("cuda" if device.type == "cuda" else "cpu")
-        )
+        amp_ctx = torch.amp.autocast(device_type=("cuda" if device.type == "cuda" else "cpu"))
     else:
         amp_ctx = nullcontext()
 
@@ -204,24 +201,16 @@ def evaluate(cfg: EvalConfig):
             texts: Tuple[str, ...] = batch["texts"]
 
             with amp_ctx:
-                logits, model_input_lengths = model.logits_and_lengths(
-                    images
-                )  # [N, T, V]
-                log_probs = logits.log_softmax(dim=-1).permute(
-                    1, 0, 2
-                )  # [T, N, V]
-                loss = model.ctc_loss(
-                    log_probs, targets, model_input_lengths, target_lengths
-                )
+                logits, model_input_lengths = model.logits_and_lengths(images)  # [N, T, V]
+                log_probs = logits.log_softmax(dim=-1).permute(1, 0, 2)  # [T, N, V]
+                loss = model.ctc_loss(log_probs, targets, model_input_lengths, target_lengths)
 
             N = images.size(0)
             total_loss += float(loss.item()) * N
             total_items += N
 
             # Greedy decode and compute string-level metrics
-            preds = ctc_greedy_decode_to_str(
-                logits, model_input_lengths, blank=blank_index, vocab=vocab
-            )
+            preds = ctc_greedy_decode_to_str(logits, model_input_lengths, blank=blank_index, vocab=vocab)
 
             for pred, gt in zip(preds, texts):
                 if pred == gt:
