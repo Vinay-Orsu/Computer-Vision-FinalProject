@@ -57,58 +57,6 @@ def _load_checkpoint(path: str, model: nn.Module) -> None:
     model.load_state_dict(state, strict=True)
 
 
-def ctc_greedy_decode_to_str(
-        logits: torch.Tensor,
-        input_lengths: Optional[torch.Tensor],
-        blank: int,
-        vocab: str,
-) -> List[str]:
-    """
-    Convert model outputs to strings by taking the most likely token
-    at each timestep, removing blanks, and collapsing repeats.
-    """
-    with torch.no_grad():
-        # logits: [N, T, V]
-        probs = logits.argmax(dim=-1)  # [N, T] on device
-        N, T = probs.shape
-        dev = probs.device
-
-        # handle variable sequence lengths
-        if input_lengths is None:
-            eff_len = torch.full((N,), T, dtype=torch.long, device=dev)
-        else:
-            eff_len = (
-                input_lengths.to(device=dev, dtype=torch.long)
-                .clamp_min(0)
-                .clamp_max(T)
-            )
-
-        # masks
-        time_idx = torch.arange(T, device=dev).unsqueeze(0)  # [1, T]
-        length_mask = time_idx < eff_len.unsqueeze(1)  # [N, T]
-        nonblank_mask = probs != blank  # [N, T]
-
-        # change mask (first position always a "change")
-        prev = torch.empty_like(probs)
-        prev[:, 0] = -1
-        if T > 1:
-            prev[:, 1:] = probs[:, :-1]
-        change_mask = probs != prev  # [N, T]
-
-        keep = length_mask & nonblank_mask & change_mask  # [N, T]
-
-        vocab_list = list(vocab)
-        V = len(vocab_list)
-
-        out: List[str] = []
-        for i in range(N):
-            idx = probs[i].masked_select(keep[i]).tolist()
-            s = "".join(vocab_list[j] for j in idx if 0 <= j < V)
-            out.append(s)
-
-        return out
-
-
 # Evaluation
 def evaluate(cfg: EvalConfig):
     """
@@ -139,42 +87,15 @@ def evaluate(cfg: EvalConfig):
         )
 
     # model
-    model: nn.Module = MainModel().to(device)
+    model: MainModel = MainModel().to(device)
 
     # load weights
     if not cfg.ckpt or not os.path.exists(cfg.ckpt):
         raise FileNotFoundError(f"Checkpoint not found: {cfg.ckpt}")
     _load_checkpoint(cfg.ckpt, model)
 
-    if cfg.compile and hasattr(torch, "compile"):
-        # cast to keep type checkers happy
-        model = cast(
-            nn.Module,
-            torch.compile(model, mode="reduce-overhead", fullgraph=True),
-        )
-
-    # figure out CTC blank token index
-    if cfg.blank_index is not None:
-        if cfg.blank_index >= 0:
-            blank_index = cfg.blank_index
-        else:
-            vocab_size = int(getattr(model, "vocab_size", 1))
-            blank_index = max(0, vocab_size - 1)
-    else:
-        # try common attribute names first
-        blank_attr = None
-        for name in ("blank_index", "ctc_blank_index", "blank_id"):
-            if hasattr(model, name):
-                blank_attr = int(getattr(model, name))
-                break
-        if blank_attr is not None:
-            blank_index = blank_attr
-        else:
-            vocab_size = int(getattr(model, "vocab_size", 0))
-            blank_index = vocab_size - 1 if vocab_size > 0 else 0
-
-    # vocabulary for decoding
-    vocab = getattr(model, "vocabulary", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    if cfg.compile:
+        model = torch.compile(model, mode="max-autotune", fullgraph=True, dynamic=False)
 
     # set model to evaluation mode
     model.eval()
@@ -210,9 +131,9 @@ def evaluate(cfg: EvalConfig):
             total_items += N
 
             # Greedy decode and compute string-level metrics
-            preds = ctc_greedy_decode_to_str(logits, model_input_lengths, blank=blank_index, vocab=vocab)
+            predictions = model.greedy_decode_to_str(logits, model_input_lengths)
 
-            for pred, gt in zip(preds, texts):
+            for pred, gt in zip(predictions, texts):
                 if pred == gt:
                     exact_matches += 1
                 ed = Levenshtein.distance(pred, gt)
