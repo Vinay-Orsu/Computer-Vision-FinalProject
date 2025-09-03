@@ -1,9 +1,9 @@
 """
 Evaluation script for unlabeled TEST datasets using trained CTC models.
 
-Runs inference on unlabeled test data, performs greedy CTC decoding,
-and exports predictions to JSON. Supports batch processing and basic
-performance/memory tuning via a config dataclass.
+Runs inference on unlabeled test data and exports predictions to JSON.
+Decoding is delegated to the model's own decoder (e.g. MainModel.greedy_decode_to_str)
+instead of re-implementing CTC decoding here.
 """
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, Optional
+from typing import Callable, Dict, Mapping, Optional
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -87,29 +88,34 @@ def _load_model(device: torch.device) -> MainModel:
     return model
 
 
-def make_ctc_decode_fn(
-    blank_index: int, vocabulary: List[str]
+def make_model_decode_fn(
+    model: MainModel,
 ) -> Callable[[torch.Tensor, int], str]:
-    """Create a greedy CTC decoder that converts logits text for a single sample."""
-    V = len(vocabulary)
+    """
+    Adapter that exposes a per-sample decode function for export_predictions_json,
+    while delegating all decoding to model.greedy_decode_to_str.
+
+    The export util is expected to pass raw logits shaped [B, T, V] and an
+    index i. We create uniform input_lengths=[T]*B (correct for fixed-shape
+    pipelines) and ask the model to decode the whole batch, then return the i-th.
+    """
+    if not hasattr(model, "greedy_decode_to_str") or not callable(
+        model.greedy_decode_to_str
+    ):
+        raise AttributeError(
+            "Model does not expose 'greedy_decode_to_str(logits, input_lengths)'. "
+            "Please implement it on the model to use model-driven decoding."
+        )
 
     def decode_fn(logits: torch.Tensor, i: int) -> str:
-        """
-        Args:
-            logits: [B, T, V] raw logits (pre-softmax) for a batch
-            i: index of the sample within the batch
-        """
-        # Most likely token per timestep
-        path = logits[i].argmax(dim=-1)  # [T]
-
-        # Collapse consecutive duplicates
-        collapsed = torch.unique_consecutive(path)
-
-        # Remove blanks and map to characters
-        tokens = [
-            t for t in collapsed.tolist() if t != blank_index and 0 <= t < V
-        ]
-        return "".join(vocabulary[t] for t in tokens)
+        if logits.dim() != 3:
+            raise ValueError(f"Expected [B, T, V], got {tuple(logits.shape)}")
+        B, T, _ = logits.shape
+        if not (0 <= i < B):
+            raise IndexError(f"Sample index {i} out of bounds for batch size {B}")
+        sample = logits[i].unsqueeze(0)         # [1, T, V]
+        input_lengths = torch.tensor([T], dtype=torch.long, device=logits.device)
+        return model.greedy_decode_to_str(sample, input_lengths)[0]
 
     return decode_fn
 
@@ -133,7 +139,7 @@ def _out_path_for_key(out_dir: Path, key: str) -> Path:
 def main() -> None:
     """
     Run inference over all available unlabeled TEST dataset partitions
-    and export predictions to JSON files.
+    and export predictions to JSON files, decoding via the model's decoder.
     """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -155,18 +161,8 @@ def main() -> None:
     # Load model
     model = _load_model(device)
 
-    # Build CTC decoder from model config
-    try:
-        blank_index = int(model.blank_index)
-        vocabulary = list(model.vocabulary)
-    except Exception as e:
-        raise AttributeError(
-            "Model must expose 'blank_index' and 'vocabulary' for CTC decoding."
-        ) from e
-
-    decode_fn = make_ctc_decode_fn(
-        blank_index=blank_index, vocabulary=vocabulary
-    )
+    # Build decode adapter that delegates to the model's greedy decoder
+    decode_fn = make_model_decode_fn(model)
 
     # Prepare output directory
     out_dir = _ensure_dir(CFG.out_dir)
