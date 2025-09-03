@@ -40,33 +40,26 @@ class CAPTCHADatasetLabeled(Dataset):
         # Pre-compute character mapping to eliminate training-time lookups
         self.char_to_idx = {c: i for i, c in enumerate(vocabulary)}
 
-        # Resolve paths during initialization to prevent training-time file system calls
         self._img_dir = images_dir(self.root, self.part, self.split)
         self._labels_file = labels_path(self.root, self.part, self.split)
-        # Fail fast on missing labels - prevents silent corruption
+
+        # Fail fast on missing labels
         if not self._labels_file.exists():
             msg = f"[labeled-only] Missing labels.json at {self._labels_file}"
             raise FileNotFoundError(msg)
-        # Load and validate label consistency
+
         rows = load_labels(self._labels_file)
 
+        # Resolve all image_ids, paths and texts during initialization for higher performance
         image_ids = [str(row.get("image_id", "")).strip() for row in rows]
-        # Resolve all paths during initialization - trades memory for I/O performance
-        image_paths = [
-            resolve_image_path(self._img_dir, image_id)
-            for image_id in image_ids
-        ]
+        image_paths = [resolve_image_path(self._img_dir, image_id) for image_id in image_ids]
         texts = [str(row.get("captcha_string", "")).strip() for row in rows]
+
         # Pre-encode all texts to eliminate character mapping overhead during training
         encoded = [self._encode(text) for text in texts]
 
-        # Zip maintains alignment between paths, encodings, and raw text
-        self.samples: List[Tuple[Path, list[int], str]] = list(
-            zip(image_paths, encoded, texts)
-        )
-        print(
-            f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows.",
-        )
+        self.samples: List[Tuple[Path, list[int], str]] = list(zip(image_paths, encoded, texts))
+        print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows.")
 
     def __len__(self) -> int:
         """Return dataset size for DataLoader batch calculation."""
@@ -138,9 +131,7 @@ class CAPTCHADatasetUnlabelled(Dataset):
 
         # Ensure this is actually unlabeled data
         if self._labels_file.exists():
-            raise FileExistsError(
-                f"Found labels.json {self._labels_file} for unlabelled dataset.",
-            )
+            raise FileExistsError(f"Found labels.json {self._labels_file} for unlabelled dataset.")
         
         # Handle missing directories
         if not self._img_dir.exists():
@@ -159,9 +150,7 @@ class CAPTCHADatasetUnlabelled(Dataset):
             for path in sorted(candidate_paths)
         ]
 
-        print(
-            f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images",
-        )
+        print(f"[test:images-only] {self.root}/{self.part}/test -> {len(self.samples)} images")
 
     def __len__(self) -> int:
         """Return dataset size for batch processing calculation."""
@@ -212,10 +201,8 @@ def collate_labelled(batch):
     image_paths, images, encoded_texts, texts = zip(*batch)
     images = _preprocess_image_collate(images)
 
-    # Prepare CTC-specific tensors
     target_lengths = [len(seq) for seq in encoded_texts]
 
-    # Flatten targets for CTC loss - maintains sequence boundaries via lengths
     flat_targets: List[int] = []
     for seq in encoded_texts:
         flat_targets.extend(seq)
@@ -313,8 +300,8 @@ def _safe_len(ds):
 
 def load_train_loaders(
     *,
-    provided_root: str = "./data/cv_dataset",
-    synth_root: str = "./data/synth_dataset",
+    provided_root: str,
+    synth_root: str,
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
@@ -379,8 +366,8 @@ def load_train_loaders(
 
 def load_val_loaders(
     *,
-    provided_root: str = "./data/cv_dataset",
-    synth_root: str = "./data/synth_dataset",
+    provided_root: str,
+    synth_root: str,
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
@@ -432,15 +419,13 @@ def load_val_loaders(
             shuffle=False,
         )  # Maintain deterministic evaluation
 
-    print(
-        f"[val] provided/part2/val={_safe_len(p2_val)}  synthetic/part4/val={_safe_len(s4_val)}  both={_safe_len(both.dataset) if both else 0}",
-    )
+    print(f"[val] provided/part2/val={_safe_len(p2_val)}  synthetic/part4/val={_safe_len(s4_val)}  both={_safe_len(both.dataset) if both else 0}")
     return {"provided_p2": dl_p2, "synthetic_p4": dl_s4, "both_concat": both}
 
 
 def load_test_loaders_labeled(
     *,
-    synth_root: str = "./data/synth_dataset",
+    synth_root: str,
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
@@ -476,7 +461,7 @@ def load_test_loaders_labeled(
 # Unlabeled test stuff for the parts 2,3,4.
 def load_test_loaders_unlabeled_provided(
     *,
-    provided_root: str = "./data/cv_dataset",
+    provided_root: str,
     batch_size: int = 64,
     num_workers: int = 0,
     pin_memory: bool = False,
@@ -548,28 +533,3 @@ def load_test_loaders_unlabeled_provided(
         "provided_p4": dl_p4,
         "both_concat": both,
     }
-
-
-# Example usage for testing purposes
-if __name__ == "__main__":
-    # Training loaders with data mixing
-    train = load_train_loaders(
-        provided_root="cv_dataset",
-        synth_root="data/synth_dataset",
-        batch_size=2,
-    )
-
-    # Validation loaders for model evaluation
-    val = load_val_loaders(
-        provided_root="cv_dataset",
-        synth_root="data/synth_dataset",
-        batch_size=2,
-    )
-    
-    # Labeled test for final evaluation
-    # test_lab = load_test_loaders_labeled(provided_root="cv_dataset", synth_root="data/synth_dataset", batch_size=2)
-    # Unlabeled test for submission generation
-    test_unlab = load_test_loaders_unlabeled_provided(
-        provided_root="cv_dataset",
-        batch_size=2,
-    )

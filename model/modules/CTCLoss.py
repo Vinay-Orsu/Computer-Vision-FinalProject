@@ -20,7 +20,7 @@ class CTCLoss(torch.nn.CTCLoss):
         CTC introduces a special blank symbol and defines a collapsing function that removes repeated symbols and blanks from an alignment.
         The probability of a target sequence is the sum of probabilities of all possible alignments that collapse to it.
         The loss is the negative log of this probability.
-        Computation is done efficiently using a forward-backward dynamic program over an expanded target sequence with interleaved blanks.
+        Computation is done using a forward-backward dynamic program over an expanded target sequence with interleaved blanks.
         This allows the model to learn alignments without explicit frame-level labels.
 
         However, it is quite hard to make this performant and numerically stable in pure Python.
@@ -52,27 +52,26 @@ class CTCLoss(torch.nn.CTCLoss):
             should always be greater than the number of letters plus blanks in the input image.
 
         Shapes:
-            log_probs (Tensor): size (T, N, C) or (T, C)
+            - log_probs (Tensor): size (T, N, C) or (T, C)
                 T = input length (time steps)
                 N = batch size
                 C = number of classes including blank
                 Must contain log probabilities (e.g. output from log_softmax).
 
-            targets (Tensor):
+            - targets (Tensor):
                 Either shape (N, S), where S is max target length, padded and stacked,
                 or a 1-D tensor of length sum(target_lengths), containing concatenated targets.
                 Must not include the blank index.
 
-            input_lengths (Tensor or tuple, size N):
+            - input_lengths (Tensor or tuple, size N):
                 Lengths of each input sequence (must each be <= T). Used to mask padding.
 
-            target_lengths (Tensor or tuple, size N):
+            - target_lengths (Tensor or tuple, size N):
                 Lengths of each target sequence (must each be <= S). Used to mask padding when
                 targets are (N, S), or to split a concatenated target tensor.
 
         Returns:
-            Tensor:
-                Returns a scalar loss due to our choice of reduction method.
+            A scalar loss due to our choice of reduction method.
 
         Notes:
             - Inputs must be log probabilities; use torch.nn.functional.log_softmax
