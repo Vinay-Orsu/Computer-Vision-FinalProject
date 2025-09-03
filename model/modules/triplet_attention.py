@@ -3,13 +3,13 @@
 import torch
 import torch.nn as nn
 
-# Taken directly from the official paper implementation, with minor changes:
-# https://github.com/landskape-ai/triplet-attention/blob/master/MODELS/triplet_attention.py
-
 
 class BasicConv(nn.Module):
     """
     Fundamental convolution building block with normalization and activation.
+
+    This implementation is directly taken from the official paper implementation, with minor changes:
+    https://github.com/landskape-ai/triplet-attention/blob/master/MODELS/triplet_attention.py
 
     Args:
         in_planes: Number of input channels.

@@ -1,12 +1,3 @@
-"""
-Abstract residual module providing automatic projection and gradient flow management.
-
-This base class implements the fundamental residual connection pattern with automatic
-shape matching, regularization, and activation. Enables flexible residual block
-design while ensuring correct gradient flow and dimensional compatibility across
-diverse CNN architectures.
-"""
-
 from abc import ABC, abstractmethod
 import torch
 from torch import nn
@@ -15,6 +6,7 @@ from torch import nn
 class ResidualModule(nn.Module, ABC):
     """
     Abstract base for residual blocks with optional projection.
+    Covers both the residual connection as well as dropout and Batch normalization.
     
     Args:
         in_channels: Input feature channels, must match tensor dimensions
