@@ -79,7 +79,7 @@ def main() -> None:
 
     # Load model
     model = MainModel().to(device)
-    _load_checkpoint(CFG.ckpt_path, model)
+    _load_checkpoint(CFG.ckpt_path, model, device)
     model.eval()
 
     # Decode adapter
