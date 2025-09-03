@@ -12,6 +12,7 @@ from typing import List, Optional, Tuple
 import torch
 from torch import nn
 
+from model.modules.CTCLoss import CTCLoss
 from model.modules.backbone import Backbone
 from model.modules.encoder_head import EncoderHead
 
@@ -96,7 +97,7 @@ class MainModel(nn.Module):
         )
 
         # CTC loss with robust configuration for production training
-        self.ctc_loss = nn.CTCLoss(blank=self.blank_index, zero_infinity=True)  # Blank token position
+        self.ctc_loss = CTCLoss(blank=self.blank_index)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
