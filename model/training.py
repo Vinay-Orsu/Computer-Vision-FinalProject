@@ -79,13 +79,13 @@ class TrainConfig:
         alpha: RLion optimizer trust ratio parameter. Controls step size relative to gradient
                magnitude. Higher values take larger steps but risk instability. Range: 10-100.
         betas: RLion momentum parameters (beta1, beta2). Beta1 controls gradient momentum,
-              beta2 controls second moment estimation. Standard values: (0.9, 0.999).
+              beta2 controls second-moment estimation.
         grad_clip: Maximum gradient norm before clipping. Prevents exploding gradients.
                   Set to 0.0 to disable. Typical values: 0.5-2.0.
         amp: Enables automatic mixed precision to reduce memory usage and increase speed.
              Uses float16/bfloat16 for forward pass, float32 for gradient computation.
         compile: Enables PyTorch compilation for faster execution. May increase startup time
-                but provides 10-30% speedup during training.
+                but provides speedup during training.
         min_lr_ratio: Final learning rate as a fraction of the initial rate after cosine decay.
                      0.01 means LR decays to 1% of the initial value. Prevents complete stagnation.
         log_interval: Training steps between progress updates. Lower values provide more
@@ -132,8 +132,8 @@ CFG = TrainConfig()
 def _save_checkpoint(model: nn.Module, optimizer: torch.optim.Optimizer, step: int, path: str) -> None:
     """Save model and optimizer state to disk for training resumption.
     
-    Persists complete training state including model weights, optimizer buffers,
-    and step counter. Directory structure is created automatically.
+    Persists the complete training state, including model weights, optimizer buffers,
+    and step counter. The directory structure is created automatically.
     
     Args:
         model: Model instance to serialize
@@ -532,10 +532,10 @@ class Trainer:
     @torch.inference_mode()
     def validation_loss(self) -> float:
         """
-        Compute validation loss across entire validation dataset.
+        Compute validation loss across the entire validation dataset.
 
-        Runs model in evaluation mode on validation set and computes average
-        CTC loss. In distributed training, aggregates results across all GPUs
+        Runs the model in evaluation mode on the validation set and computes the average
+        CTC loss. In distributed training, it aggregates results across all GPUs
         to get the true validation performance over the complete dataset.
 
         Returns:
