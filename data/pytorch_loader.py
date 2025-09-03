@@ -111,7 +111,7 @@ class CAPTCHADatasetLabeled(Dataset):
         self.samples: List[Tuple[Path, str, str]] = list(zip(image_paths, encoded, texts))
         print(f"[labeled-only] Loaded {len(self.samples)} labeled samples from {self.root}/{self.part}/{self.split} with {len(rows)} rows.")
 
-    def __len__(self) -> int
+    def __len__(self) -> int:
         """
         Return dataset size for DataLoader batch calculation.
         
