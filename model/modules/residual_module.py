@@ -103,7 +103,7 @@ class ResidualModule(nn.Module, ABC):
      # compute main branch - conv/norm without activation or residual
     @abstractmethod
     def forward_main(self, x: torch.Tensor) -> torch.Tensor:
-         """
+        """
         Compute main convolution path without residual addition or activation.
         
         Template method contract:
