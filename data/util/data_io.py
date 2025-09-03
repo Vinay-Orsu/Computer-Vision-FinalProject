@@ -18,7 +18,7 @@ def images_dir(dataset_root: Path, part: str, split: str) -> Path:
 
 
 def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
-    """Load the labels from a JSON file."""
+    """ Load and validate labels from JSON file """
     if not labels_file.exists():
         raise FileNotFoundError(f"labels.json not found at: {labels_file}")
     try:
@@ -35,7 +35,8 @@ def load_labels(labels_file: Path) -> List[Dict[str, Any]]:
 
 
 def resolve_image_path(images_directory: Path, image_id: str) -> Path:
-    """Get the path to a specific image file."""
+    """ Find image file, trying different extensions if needed."""
+    
     images_directory = Path(images_directory)
     exact = images_directory / image_id
     if exact.exists():
@@ -46,6 +47,7 @@ def resolve_image_path(images_directory: Path, image_id: str) -> Path:
     file_extensions = (".png", ".jpg", ".jpeg")
 
     if suffix:
+        
         cand = images_directory / f"{stem}{suffix}"
         if cand.exists():
             return cand
@@ -58,7 +60,7 @@ def resolve_image_path(images_directory: Path, image_id: str) -> Path:
             cand = images_directory / f"{image_id}{ext}"
             if cand.exists():
                 return cand
-
+    # Last resort: glob matching
     matches = list(images_directory.glob(stem + ".*"))
     if matches:
         return matches[0]

@@ -17,10 +17,12 @@ from .transforms import Transform
 class LineDistractors(Transform):
     """Draw random straight lines on an RGBA image as distractors.
 
-    count_range: inclusive number of lines to draw
-    width_range: inclusive line width in pixels (>= 1)
-    alpha_range: inclusive alpha 0..255
-    line_length_range: inclusive pixel length of each line
+    Args:
+        count_range: inclusive number of lines to draw
+        width_range: inclusive line width in pixels (>= 1)
+        alpha_range: inclusive alpha 0..255
+        line_length_range: inclusive pixel length of each line
+        p: probability of applying the transform
     """
 
     def __init__(self, count_range: Tuple[int, int], width_range: Tuple[int, int], alpha_range: Tuple[int, int], line_length_range: Tuple[int, int], p: float = 1.0):
@@ -67,7 +69,14 @@ class LineDistractors(Transform):
 
 
 class CircleDistractors(Transform):
-    """Draw random circles on the image as distractors."""
+    """
+    Draw random circles on the image as distractors.
+
+    Args:
+        count_range: inclusive number of circles to draw
+        radius_range: inclusive radius of each circle
+        p: probability of applying the transform
+    """
 
     def __init__(self, count_range: Tuple[int, int], radius_range: Tuple[int, int], p: float = 1.0):
         super().__init__(p)
@@ -89,7 +98,18 @@ class CircleDistractors(Transform):
 
 
 class SymbolDistractors(Transform):
-    """Draw random symbol distractors on the image."""
+    """
+    Draw random symbol distractors on the image.
+
+    Args:
+        count_range: inclusive number of symbols to draw
+        font_pool: list of font paths to use for rendering symbols
+        chars: list of characters to use as symbols
+        rot_deg: maximum rotation angle for symbols
+        shear_max: maximum shear distortion for symbols
+        alpha_range: inclusive alpha range for symbol transparency
+        p: probability of applying the transform
+    """
 
     def __init__(self, count_range: Tuple[int, int], font_pool: List[str], chars: List[str], rot_deg: float, shear_max: float, alpha_range: Tuple[int, int] = (160, 255), p: float = 1.0):
         super().__init__(p)
