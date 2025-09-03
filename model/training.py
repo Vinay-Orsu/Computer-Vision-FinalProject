@@ -347,7 +347,7 @@ class Trainer:
 
         # Compile for performance - disabled in distributed mode due to DDP conflicts
         if cfg.compile and hasattr(torch, "compile") and not self.distributed:
-            raw_model = torch.compile(raw_model, mode="max-autotune", fullgraph=False, dynamic=False)
+            raw_model = torch.compile(raw_model, mode="max-autotune", fullgraph=True, dynamic=False)
 
         if self.distributed:
             # DDP wraps model for gradient synchronization across GPUs

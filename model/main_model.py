@@ -210,10 +210,6 @@ class MainModel(nn.Module):
         changed = probs != prev_shifted  # [N, T]
         keep_mask = length_mask & nonblank & changed  # [N, T]
 
-        # Map kept indices to characters
-        vocab = self.vocabulary
-        V = len(vocab)
-
         out: List[str] = []
         for i in range(N):
             idx = probs[i].masked_select(keep_mask[i]).tolist()

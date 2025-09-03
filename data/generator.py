@@ -45,7 +45,7 @@ PART = "part4"
 
 EXISTING_IMAGE_DIR = Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "part2"
 # Generation scale - memory and time complexity considerations
-NUM_TRAIN = 120000
+NUM_TRAIN = 100
 NUM_VAL = 40000
 
 # Image dimensions - direct impact on memory usage and model complexity
