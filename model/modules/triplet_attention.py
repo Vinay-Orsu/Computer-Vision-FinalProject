@@ -1,11 +1,4 @@
-"""
-Triplet attention module for cross-dimensional feature interaction in CNNs.
-
-This module implements the triplet attention mechanism that captures dependencies across
-three dimensions (height, width, and spatial) through rotation operations and residual
-transformations. Critical for text recognition, where character features benefit from
-multi-dimensional attention patterns that standard attention mechanisms miss.
-"""
+"""Triplet attention module for cross-dimensional feature interaction in CNNs."""
 
 import torch
 import torch.nn as nn
@@ -17,12 +10,18 @@ import torch.nn as nn
 class BasicConv(nn.Module):
     """
     Fundamental convolution building block with normalization and activation.
-    
-    Design principles:
-    - BatchNorm applied after convolution, following standard CNN conventions
-    - GELU activation provides smooth gradients compared to ReLU
-    - Bias is disabled when BatchNorm is used to prevent parameter redundancy
-    - Configurable components enable flexible building block usage
+
+    Args:
+        in_planes: Number of input channels.
+        out_planes: Number of output channels.
+        kernel_size: Size of the convolution kernel.
+        stride: Stride of the convolution.
+        padding: Padding added to all sides of the input.
+        dilation: Dilation rate for the convolution.
+        groups: Number of groups for grouped convolution.
+        gelu: Whether to use GELU activation.
+        bn: Whether to use BatchNorm.
+        bias: Whether to include bias in the convolution.
     """
 
     def __init__(
@@ -38,8 +37,6 @@ class BasicConv(nn.Module):
         bn=True,
         bias=False,
     ):
-        
-
         super(BasicConv, self).__init__()
         self.out_channels = out_planes
 
@@ -66,7 +63,7 @@ class BasicConv(nn.Module):
         self.gelu = nn.GELU() if gelu else None
 
     def forward(self, x):
-        """Execute convolution -> normalization --> activation sequence."""
+        """Execute forward pass."""
 
         # Convolution applies learned spatial transformations for attention
         x = self.conv(x)
@@ -83,13 +80,12 @@ class BasicConv(nn.Module):
 class ChannelPool(nn.Module):
     """
     Channel wise pooling for spatial attention weight computation.
-    
+
     Combines max and average pooling to capture both salient features
     and global context. Reduces channel dimension from C to 2 for
     efficient spatial attention computation while preserving spatial
     dimensions for attention map alignment.
     """
-    
 
     def forward(self, x):
         """
@@ -108,38 +104,10 @@ class ChannelPool(nn.Module):
 
 class SpatialGate(nn.Module):
     """
-    Spatial attention gate generating attention weights for feature enhancement.
-
-    Spatial attention architecture and effectiveness analysis:
-
-    7x7 kernel selection: A Larger receptive field captures the spatial context
-    necessary for effective attention computation. Smaller kernels (3x3) miss
-    long-range spatial dependencies that determine attention focus. Larger
-    kernels (11x11+) increase computation quadratically without proportional
-    attention quality improvement. 7x7 provides optimal context-computation
-    trade-off for spatial attention.
-
-    Sigmoid activation necessity: Maps attention weights to [0,1] range, enabling
-    multiplicative gating. Without a sigmoid, unbounded attention weights cause
-    feature magnitude explosion or suppression, destroying feature distributions.
-    Alternative activations (tanh, softmax) either provide a  wrong range or
-    normalize across spatial locations, reducing attention flexibility.
-
-    Channel pooling integration: Two-channel input from ChannelPool provides
-    sufficient information for spatial attention without the  computational overhead
-    of full channel processing. Single-channel input would lose information
-    diversity, and many-channel input would increase computation quadratically
-    without attention quality gains.
-
-    No activation in spatial conv: Final convolution uses linear activation
-    (gelu=False) because sigmoid provides necessary non-linearity. Double
-    non-linearity would distort attention weight distributions and reduce
-    attention effectiveness. Linear convolution preserves spatial relationship
-    learning while sigmoid handles output range constraints.
+    The spatial attention gate generates attention weights for feature enhancement.
     """
 
     def __init__(self):
-
         super(SpatialGate, self).__init__()
         kernel_size = (
             7  # Optimal context-computation trade-off for spatial attention
@@ -175,53 +143,46 @@ class SpatialGate(nn.Module):
 
 class TripletAttention(nn.Module):
     """
-    Triplet attention capturing cross-dimensional feature dependencies.
-    
-    Three-branch architecture processes different dimensional interactions:
-    - Branch 1: Channel-Height interactions via (0,2,1,3) permutation
-    - Branch 2: Channel-Width interactions via (0,3,2,1) permutation  
-    - Branch 3: Height-Width (spatial) interactions without permutation
-    
-    Each branch uses SpatialGate for attention computation. Final output
-    averages all three branches with equal weighting (1/3 each).
+    Triplet attention mechanism for cross-dimensional feature interaction.
+
+    This mechanism captures relationships between different spatial dimensions
+    (height, width) and channel information‚.
     """
 
     def __init__(self):
 
         super(TripletAttention, self).__init__()
+
         # Channel-Height attention gate for height-dimension interactions
         self.ChannelGateH = SpatialGate()
 
         # Channel-Width attention gate for width-dimension interactions
         self.ChannelGateW = SpatialGate()
+
         # Standard spatial attention gate for height-width interactions
         self.SpatialGate = SpatialGate()
 
     def forward(self, x):
-        
         """
         Execute triplet attention with dimensional rotation and fusion.
         """
 
-        # Branch 1: Channel-Height attention through dimension rotation
-        # Permute to enable spatial gate processing of channel-height interactions
+        # Channel-Height attention through dimension rotation
         x_perm1 = x.permute(0, 2, 1, 3).contiguous()
         x_out1 = self.ChannelGateH(
             x_perm1
         )  # Apply attention to height dimension
         x_out11 = x_out1.permute(0, 2, 1, 3).contiguous()
 
-        # Branch 2: Channel-Width attention through complex dimension rotation
-        # Permute to enable spatial gate processing of channel-width interactions
+        # Channel-Width attention through complex dimension rotation
         x_perm2 = x.permute(0, 3, 2, 1).contiguous()
         x_out2 = self.ChannelGateW(
             x_perm2
         )  # Apply attention to width dimension
         x_out21 = x_out2.permute(0, 3, 2, 1).contiguous()
 
-        # Branch 3: Standard spatial attention without rotation
-        # Direct height-width attention processing without dimension manipulation
+        # Channel-Spatial attention through direct height-width processing
         x_out = self.SpatialGate(x)
 
-        # Fuse three attention outputs through equal-weighted averaging
+        # Equal-weighted averaging of the three attention outputs
         return (1 / 3) * (x_out + x_out11 + x_out21)
