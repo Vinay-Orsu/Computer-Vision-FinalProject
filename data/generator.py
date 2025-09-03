@@ -43,9 +43,7 @@ load_dotenv()  # load config from .env file
 DATASET_ROOT = Path(os.getenv("SYNTH_ROOT", "./data/synth_dataset"))
 PART = "part4"
 
-EXISTING_IMAGE_DIR = (
-        Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "part2"
-)
+EXISTING_IMAGE_DIR = Path(os.getenv("PROVIDED_ROOT", "./data/cv_dataset")) / "part2"
 # Generation scale - memory and time complexity considerations
 NUM_TRAIN = 120000  # 48GB storage, 6-8 hours generation time on 16-core machine
 NUM_VAL = 40000  # Validation split size affects training stability
@@ -622,7 +620,6 @@ class DatasetGenerator:
         with open(self.synth_root / split / "labels.json", "w", encoding="utf-8") as f:
             json.dump(labels, f, indent=4)
 
-
     def _gather_existing_images(self, directory: Path) -> List[Path]:
         """
         Collect existing images with robust file discovery.
@@ -666,7 +663,6 @@ class DatasetGenerator:
         # Sort for deterministic ordering across runs
         candidates.sort()
         return candidates
-
 
     def _worker_process(
             self,
@@ -747,7 +743,6 @@ class DatasetGenerator:
                 "annotations": anns,
                 "source": "synthetic",
             }
-
 
     def _id_str(self, n: int) -> str:
         """
