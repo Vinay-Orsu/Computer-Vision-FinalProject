@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import torch
 from torch.utils.data import ConcatDataset, DataLoader
@@ -104,12 +104,12 @@ def _norm_box(x: Sequence[float], want_len: int) -> List[float]:
 # build JSON entry with image info and predictions
 # include height, width, image_id, predicted text, and bounding boxes
 def make_json_entry(
-    *,
-    height: int,
-    width: int,
-    image_id_stem: str,  # e.g. "019065"
-    captcha_string: str,  # your decoded prediction
-    annotations: Optional[List[Dict[str, Any]]] = None,
+        *,
+        height: int,
+        width: int,
+        image_id_stem: str,  # e.g. "019065"
+        captcha_string: str,  # your decoded prediction
+        annotations: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Construct JSON entry matching competition schema requirements.
@@ -171,9 +171,7 @@ def make_json_entry(
 
 
 # save list of entries to JSON file
-def save_entries_to_json(
-    entries: List[Dict[str, Any]], out_path: Union[str, Path]
-) -> None:
+def save_entries_to_json(entries: List[Dict[str, Any]], out_path: Union[str, Path]) -> None:
     """
     Write prediction entries to JSON with proper encoding and formatting.
 
@@ -209,22 +207,20 @@ def save_entries_to_json(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # UTF-8 encoding handles Unicode CAPTCHA text correctly
     with out_path.open("w", encoding="utf-8") as f:
-        json.dump(
-            entries, f, ensure_ascii=False, indent=4
-        )  # Preserves Unicode characters
+        json.dump(entries, f, ensure_ascii=False, indent=4)  # Preserves Unicode characters
 
 
 # Main export function
 @torch.no_grad()
 def export_predictions_json(
-    *,
-    test_loader: DataLoader,
-    model: torch.nn.Module,
-    device: torch.device,
-    out_json: Union[str, Path],
-    decode_fn,  # required: (logits, i) -> str
-    detect_fn=None,  # optional: (images_tensor) -> List[List[ann_dict]]
-    max_items: Optional[int] = None,  # optional: stop early for dry runs
+        *,
+        test_loader: DataLoader,
+        model: torch.nn.Module,
+        device: torch.device,
+        out_json: Union[str, Path],
+        decode_fn,  # required: (logits, i) -> str
+        detect_fn=None,  # optional: (images_tensor) -> List[List[ann_dict]]
+        max_items: Optional[int] = None,  # optional: stop early for dry runs
 ) -> None:
     """
     Export model predictions to competition-format JSON file.
@@ -291,12 +287,12 @@ def export_predictions_json(
         # Optional character-level detection for spatial annotations
         if detect_fn is not None:
             pred_anns = detect_fn(
-                images
+                    images,
             )  # Must return List[List[dict]] length N
             # Strict validation prevents downstream crashes
             if not isinstance(pred_anns, list) or len(pred_anns) != N:
                 raise ValueError(
-                    "detect_fn must return a list of length N (per image), each a list of annotation dicts."
+                        "detect_fn must return a list of length N (per image), each a list of annotation dicts.",
                 )
         else:
             # Empty annotations for text-only predictions
@@ -308,11 +304,11 @@ def export_predictions_json(
             image_id_stem = Path(image_id).stem  # "019065.png" -> "019065"
 
             entry = make_json_entry(
-                height=int(H),
-                width=int(W),
-                image_id_stem=image_id_stem,
-                captcha_string=pred_texts[j],
-                annotations=pred_anns[j],
+                    height=int(H),
+                    width=int(W),
+                    image_id_stem=image_id_stem,
+                    captcha_string=pred_texts[j],
+                    annotations=pred_anns[j],
             )
             entries.append(entry)
 
@@ -322,62 +318,3 @@ def export_predictions_json(
             break
 
     save_entries_to_json(entries, out_json)
-
-
-# Example usage (fill in your model + decoders)
-if __name__ == "__main__":
-    """
-    Demonstration of export functionality with dummy implementations.
-
-    Production usage requires a real model, decode_fn, and optionally detect_fn
-    implementations. The interfaces shown here must be maintained for
-    compatibility with the export pipeline.
-    """
-
-    class DummyModel(torch.nn.Module):
-        """Placeholder model for testing export pipeline."""
-
-        def forward(self, x):  # x: [N,C,H,W]
-            # Real model would return CTC logits or attention decoder output
-            N = x.size(0)
-            return torch.randn(
-                N, 10, 36, device=x.device
-            )  # [N, T, vocab] example
-
-    def dummy_decode_fn(logits, i: int) -> str:
-        """
-        Placeholder CTC/attention decoder.
-
-        Production implementation would use:
-        - CTC greedy or beam search decoding
-        - Attention decoder with proper vocabulary mapping
-        - Post-processing for text normalization
-        """
-        return "ABC"
-
-    def dummy_detect_fn(images) -> List[List[Dict[str, Any]]]:
-        """
-        Placeholder character detection function.
-
-        Production implementation would use:
-        - YOLO/R-CNN for character bounding boxes
-        - Text detection models (EAST, DBNet, etc.)
-        - Character-level segmentation models
-        """
-        N = images.size(0)
-        return [[] for _ in range(N)]
-
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = DummyModel().to(device)
-
-    # test_loader = ...  # build with your loader code (shuffle=False recommended)
-    # export_predictions_json(
-    #     test_loader=test_loader,
-    #     model=model,
-    #     device=device,
-    #     out_json="predictions.json",
-    #     decode_fn=dummy_decode_fn,
-    #     detect_fn=dummy_detect_fn,  # or None
-    #     max_items=None,
-    # )
-    pass

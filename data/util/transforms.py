@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import List
+
 from PIL import Image
 
 from .rng import GLOBAL_RNG
@@ -20,6 +21,7 @@ class Transform:
 
 class Compose:
     """Compose several transforms together."""
+
     def __init__(self, transforms: List[Transform]):
         self.transforms = transforms
 
