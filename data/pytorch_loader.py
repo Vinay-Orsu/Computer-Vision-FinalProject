@@ -55,8 +55,8 @@ class CAPTCHADatasetLabeled(Dataset):
         split: str,
         vocabulary: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
     ):
-         """
-         Initialize labeled dataset with vocabulary encoding and path validation.
+        """
+        Initialize labeled dataset with vocabulary encoding and path validation.
         
         Critical failure modes and optimizations:
         
@@ -349,7 +349,7 @@ def captcha_collate_fn(batch):
             # Convert numpy to tensor with proper normalization
             t = torch.from_numpy(arr).permute(2, 0, 1).float() / 255.0
         tensor_list.append(t
-      # Stack into batch tensor - all images must have same dimensions                     
+    # Stack into batch tensor - all images must have same dimensions                     
     images = torch.stack(tensor_list, 0)
     # Prepare CTC-specific tensors
     target_lengths = [len(seq) for seq in encoded_texts]
@@ -422,8 +422,8 @@ def _make_loader(ds, *, batch_size: int, num_workers: int, pin_memory: bool, shu
 
 
 def _safe_len(ds):
-     """
-     Compute dataset length with robust error handling for logging.
+    """
+    Compute dataset length with robust error handling for logging.
     
     Defensive length computation prevents crashes during dataset size reporting.
     ConcatDataset requires special handling since len() may fail if constituent
